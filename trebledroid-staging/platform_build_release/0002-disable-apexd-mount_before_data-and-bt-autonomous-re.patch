@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "Christopher A. Williamson" <contact@chrisaw.io>
+Date: Mon, 28 Sep 2026 09:16:30 +0100
+Subject: [PATCH] disable apexd mount_before_data and bt autonomous repairing
+ for the gsi
+
+these aosp_current features misbehave on the gsi fleet: apexd
+data-mount crashes on legacy vendor kernels and autonomous repairing
+wedges smp state machines. pure cp2a flag flips.
+
+[24.0: split out of RestlessOS 'disable unavailable mainline features
+for aosp_current'. Only the apexd mount_before_data flag and the two
+bluetooth autonomous repairing flags are kept; all three are new in
+cp2a and unset in bp4a, so this restores the 23.2 behaviour. The
+ranging, AiSeal, anomaly detector, NPU manager and early VM flips are
+left out: this tree keeps those modules and they stay idle on the GSI
+(early_virtmgr only runs when a vendor asks for an early VM).]
+---
+ .../mount_before_data_flag_values.textproto                     | 2 +-
+ .../autonomous_repairing_initiation_flag_values.textproto       | 2 +-
+ .../bugfix_autonomous_repairing_flag_values.textproto           | 2 +-
+ 3 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/aconfig/cp2a/com.android.apex.flags/mount_before_data_flag_values.textproto b/aconfig/cp2a/com.android.apex.flags/mount_before_data_flag_values.textproto
+index 56f7709f4..8d990f5d0 100644
+--- a/aconfig/cp2a/com.android.apex.flags/mount_before_data_flag_values.textproto
++++ b/aconfig/cp2a/com.android.apex.flags/mount_before_data_flag_values.textproto
+@@ -1,6 +1,6 @@
+ flag_value {
+   package: "com.android.apex.flags"
+   name: "mount_before_data"
+-  state: ENABLED
++  state: DISABLED
+   permission: READ_ONLY
+ }
+diff --git a/aconfig/cp2a/com.android.bluetooth.flags/autonomous_repairing_initiation_flag_values.textproto b/aconfig/cp2a/com.android.bluetooth.flags/autonomous_repairing_initiation_flag_values.textproto
+index 308286798..9f180f0de 100644
+--- a/aconfig/cp2a/com.android.bluetooth.flags/autonomous_repairing_initiation_flag_values.textproto
++++ b/aconfig/cp2a/com.android.bluetooth.flags/autonomous_repairing_initiation_flag_values.textproto
+@@ -1,6 +1,6 @@
+ flag_value {
+   package: "com.android.bluetooth.flags"
+   name: "autonomous_repairing_initiation"
+-  state: ENABLED
++  state: DISABLED
+   permission: READ_ONLY
+ }
+diff --git a/aconfig/cp2a/com.android.bluetooth.flags/bugfix_autonomous_repairing_flag_values.textproto b/aconfig/cp2a/com.android.bluetooth.flags/bugfix_autonomous_repairing_flag_values.textproto
+index b5a555e99..90b893eb9 100644
+--- a/aconfig/cp2a/com.android.bluetooth.flags/bugfix_autonomous_repairing_flag_values.textproto
++++ b/aconfig/cp2a/com.android.bluetooth.flags/bugfix_autonomous_repairing_flag_values.textproto
+@@ -1,6 +1,6 @@
+ flag_value {
+   package: "com.android.bluetooth.flags"
+   name: "bugfix_autonomous_repairing"
+-  state: ENABLED
++  state: DISABLED
+   permission: READ_ONLY
+ }
+-- 
+2.47.3
+
