@@ -1,0 +1,67 @@
+From fa60a975f0b680c04439574f37f31d7d4a4ad2b9 Mon Sep 17 00:00:00 2001
+From: Doze-off <viniciussadxxx@gmail.com>
+Date: Fri, 20 Nov 2026 06:09:39 +0000
+Subject: [PATCH] treble_app: add a toggle for the universal legacy-kernel BPF
+ fallback
+
+[24.0: only the persist.sys.phh.traffic_indicator_fallback switch of
+doze-off's "Add rendering and performance controls" (treble_app_fork
+511ead6d). Its backend is already in the series (staging Connectivity
+0009 and system_bpf 0002): unset or "true" keeps the real kernel version,
+"false" makes the BPF code report kernel 5.10.239. bpfloader reads it
+after load_persist_props and the property (system_prop) is readable by
+all core domains. The sentence about the "MTK BPF Patcher", which this
+tree does not have, is dropped from the summary; the scroll boost, blur
+and render engine switches are not taken.]
+---
+ app/src/main/java/me/phh/treble/app/Misc.kt         | 4 ++++
+ app/src/main/java/me/phh/treble/app/MiscSettings.kt | 1 +
+ app/src/main/res/xml/pref_misc.xml                  | 5 +++++
+ 3 files changed, 10 insertions(+)
+
+diff --git a/app/src/main/java/me/phh/treble/app/Misc.kt b/app/src/main/java/me/phh/treble/app/Misc.kt
+index b9596f4..6d021fa 100644
+--- a/app/src/main/java/me/phh/treble/app/Misc.kt
++++ b/app/src/main/java/me/phh/treble/app/Misc.kt
+@@ -422,6 +422,10 @@ object Misc: EntryStartup {
+                 val value = sp.getBoolean(key, false)
+                 SystemProperties.set("persist.sys.phh.virtual_sensors_are_real", if (value) "1" else "0")
+             }
++            MiscSettings.trafficFix -> {
++                val value = sp.getBoolean(key, true)
++                SystemProperties.set("persist.sys.phh.traffic_indicator_fallback", if (value) "true" else "false")
++            }
+         }
+     }
+ 
+diff --git a/app/src/main/java/me/phh/treble/app/MiscSettings.kt b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
+index ef70c80..21249a2 100644
+--- a/app/src/main/java/me/phh/treble/app/MiscSettings.kt
++++ b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
+@@ -63,6 +63,7 @@ object MiscSettings : Settings {
+     val escoTransportUnitSize = "key_misc_esco_transport_unit_size"
+     val disableLeApcfExtended = "key_misc_disable_le_apcfe"
+     val treatVirtualSensorsAsReal = "key_misc_treat_virtual_sensors_as_real"
++    val trafficFix = "key_misc_traffic_indicator"
+ 
+     override fun enabled() = true
+ }
+diff --git a/app/src/main/res/xml/pref_misc.xml b/app/src/main/res/xml/pref_misc.xml
+index ac7c43f..96783b1 100644
+--- a/app/src/main/res/xml/pref_misc.xml
++++ b/app/src/main/res/xml/pref_misc.xml
+@@ -290,6 +290,11 @@
+             android:key="key_misc_treat_virtual_sensors_as_real"
+             android:title="Treat virtual sensors as real"
+             android:summary="Treat all virtual fingerprint sensors as real\nRequires a reboot" />
++        <SwitchPreference
++            android:defaultValue="true"
++            android:key="key_misc_traffic_indicator"
++            android:title="Universal legacy-kernel BPF fallback"
++            android:summary="ON (true): uses the real kernel version and enables the safer traffic-statistics fallback. Recommended for older kernels and may keep the traffic indicator working. OFF (false): reports kernel 5.10.239 to enable the full BPF compatibility path and may fix firewall-bypass connectivity. Disabling the fallback can break the traffic indicator or cause a black screen, OEM screen, Wi-Fi boot failure, or bootloader issue on unsupported devices. Reboot required." />
+     </PreferenceCategory>
+     <PreferenceCategory android:title="Debugging">
+         <Preference android:title="Debug Sensors">
+-- 
+2.47.3
+
