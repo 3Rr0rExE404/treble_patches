@@ -16,12 +16,12 @@ devices, and it does not need to sit in the boot-critical path.
  base.mk             |   1 -
  phh-on-boot.sh      |  44 +++++++++++++++
  phh-prop-handler.sh |  11 ++++
- rw-system.sh        | 127 +++++++++++++++++++++++++++++---------------
+ rw-system.sh        | 129 +++++++++++++++++++++++++++++---------------
  vndk.rc             |   7 ++-
- 5 files changed, 143 insertions(+), 47 deletions(-)
+ 5 files changed, 143 insertions(+), 49 deletions(-)
 
 diff --git a/base.mk b/base.mk
-index ddde41c..87ffaca 100644
+index b179a98..57ead27 100644
 --- a/base.mk
 +++ b/base.mk
 @@ -174,7 +174,6 @@ PRODUCT_PACKAGES += \
@@ -110,10 +110,10 @@ index 0d54aa8..8e59f1a 100644
      if [[ "$prop_value" != "0" && "$prop_value" != "1" ]]; then
          exit 1
 diff --git a/rw-system.sh b/rw-system.sh
-index a61e281..3948735 100644
+index a61e281..df0a46e 100644
 --- a/rw-system.sh
 +++ b/rw-system.sh
-@@ -869,74 +869,117 @@ if [ "$brand" = OPPO ] || [ "$brand" = realme ]; then
+@@ -869,74 +869,115 @@ if [ "$brand" = OPPO ] || [ "$brand" = realme ]; then
      fi
  fi
  
@@ -251,12 +251,9 @@ index a61e281..3948735 100644
 -    resetprop_phh --delete ro.build.selinux
 -
 -    resetprop_phh ro.adb.secure 1
-+    copyprop ro.product.system.manufacturer ro.product.vendor.manufacturer
-+    copyprop ro.product.product.manufacturer ro.product.vendor.manufacturer
-+    copyprop ro.product.system_ext.manufacturer ro.product.vendor.manufacturer
- 
-     # Hide system/xbin/su
-     mount /mnt/phh/empty_dir /system/xbin
+-
+-    # Hide system/xbin/su
+-    mount /mnt/phh/empty_dir /system/xbin
 -    mount /mnt/phh/empty_dir /system/app/me.phh.superuser
 -    mount /mnt/phh/empty /system/xbin/phh-su
 -else
@@ -267,14 +264,17 @@ index a61e281..3948735 100644
 -    #phh-su will bind over this empty file to make a real su
 -    touch /mnt/phh/xbin/su
 -    chcon u:object_r:system_file:s0 /mnt/phh/xbin/su
--
++    copyprop ro.product.system.manufacturer ro.product.vendor.manufacturer
++    copyprop ro.product.product.manufacturer ro.product.vendor.manufacturer
++    copyprop ro.product.system_ext.manufacturer ro.product.vendor.manufacturer
+ 
 -    mount -o bind /mnt/phh/xbin /system/xbin
 +    echo "phhsec: securize flood done fp=$(getprop ro.build.fingerprint)" > /dev/kmsg 2>/dev/null
  fi
  
  for abi in "" 64;do
 diff --git a/vndk.rc b/vndk.rc
-index eae7ff5..d7e9f47 100644
+index e7dedad..4c7fe74 100644
 --- a/vndk.rc
 +++ b/vndk.rc
 @@ -46,6 +46,9 @@ on property:persist.sys.phh.oppo.gaming_mode=*
@@ -287,7 +287,7 @@ index eae7ff5..d7e9f47 100644
  on property:persist.sys.phh.oppo.usbotg=*
      exec u:r:phhsu_daemon:s0 root -- /system/bin/phh-prop-handler.sh "persist.sys.phh.oppo.usbotg"
  
-@@ -136,10 +139,6 @@ service watchdogd-gsi /system/bin/watchdogd 10 20
+@@ -139,10 +142,6 @@ service watchdogd-gsi /system/bin/watchdogd 10 20
      disabled
      seclabel u:r:watchdogd:s0
  
