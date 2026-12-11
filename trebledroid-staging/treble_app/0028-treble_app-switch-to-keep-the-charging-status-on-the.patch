@@ -41,10 +41,10 @@ index e5883c1..f01e694 100644
          sp.edit().putBoolean(MiscSettings.trustLangsdorffKey, SystemProperties.getBoolean("persist.sys.phh.trust_langsdorff_key", true)).apply()
          spListener.onSharedPreferenceChanged(sp, MiscSettings.headsetFix)
 diff --git a/app/src/main/java/me/phh/treble/app/MiscSettings.kt b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
-index 2fb66a1..d4115c5 100644
+index 0f9cfa6..3378168 100644
 --- a/app/src/main/java/me/phh/treble/app/MiscSettings.kt
 +++ b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
-@@ -65,6 +65,7 @@ object MiscSettings : Settings {
+@@ -66,6 +66,7 @@ object MiscSettings : Settings {
      val treatVirtualSensorsAsReal = "key_misc_treat_virtual_sensors_as_real"
      val bpfSpoofKernelVersion = "key_misc_bpf_spoof_kernel_version"
      val keyguardChargingDetails = "key_misc_keyguard_charging_details"
@@ -53,13 +53,13 @@ index 2fb66a1..d4115c5 100644
      val ntpPool = "key_misc_ntp_pool"
      val trustPhhKey = "key_misc_trust_phh_key"
 diff --git a/app/src/main/res/xml/pref_misc.xml b/app/src/main/res/xml/pref_misc.xml
-index 3ec656a..3e2b2ef 100644
+index c3d45bc..dfc6835 100644
 --- a/app/src/main/res/xml/pref_misc.xml
 +++ b/app/src/main/res/xml/pref_misc.xml
 @@ -110,6 +110,11 @@
              android:key="key_misc_keyguard_charging_details"
              android:title="Live charging details on the lock screen"
-             android:summary="While charging, show the exact battery level, charger type, charging power and time to full, refreshed every second" />
+             android:summary="While charging, show the exact battery level, charger type, charging power and time to full, updated live" />
 +        <SwitchPreference
 +            android:defaultValue="true"
 +            android:key="key_misc_keyguard_charging_pin"
@@ -68,6 +68,3 @@ index 3ec656a..3e2b2ef 100644
      </PreferenceCategory>
      <PreferenceCategory android:title="Display">
          <ListPreference
--- 
-2.47.3
-

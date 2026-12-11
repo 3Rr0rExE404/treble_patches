@@ -26,7 +26,7 @@ Change-Id: I08143acf916485fde830646668ce911e53ec45e4
  2 files changed, 85 insertions(+), 2 deletions(-)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardIndicationRotateTextViewController.java b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardIndicationRotateTextViewController.java
-index 3715844..c1871b1 100644
+index f4ac01f..37a10d4 100644
 --- a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardIndicationRotateTextViewController.java
 +++ b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardIndicationRotateTextViewController.java
 @@ -88,6 +88,9 @@ public class KeyguardIndicationRotateTextViewController extends
@@ -168,19 +168,19 @@ index 3715844..c1871b1 100644
  
          if (hasIndications()) {
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
-index c24a690..586e310 100644
+index 9839fb3..b2031e0 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
-@@ -247,6 +247,8 @@ public class KeyguardIndicationController {
-     private static final long CHARGING_DETAILS_REFRESH_MS = 1000;
-     private String mChargingDetails;
-     private boolean mChargingDetailsScheduled;
+@@ -259,6 +259,8 @@ public class KeyguardIndicationController {
+     private int mChargingVoltageMv = -1;
+     private String mChargingEta = "--";
+     private String mChargingType = "Wired";
 +    // Keep the charging line on the lock screen instead of rotating it with the owner info
 +    private static final String PROP_CHARGING_PIN = "persist.sys.phh.keyguard_charging_pin";
      private Pair<String, BiometricSourceType> mBiometricErrorMessageToShowOnScreenOn;
      private Set<Integer> mCoExFaceAcquisitionMsgIdsToShow;
      private final FaceHelpMessageDeferral mFaceAcquiredMessageDeferral;
-@@ -687,8 +689,11 @@ public class KeyguardIndicationController {
+@@ -699,8 +701,11 @@ public class KeyguardIndicationController {
                              .setTextColor(getInitialTextColorState())
                              .build(),
                      animate);

@@ -41,10 +41,10 @@ index bd0c81a..2980203 100644
          spListener.onSharedPreferenceChanged(sp, MiscSettings.bluetooth)
          spListener.onSharedPreferenceChanged(sp, MiscSettings.displayFps)
 diff --git a/app/src/main/java/me/phh/treble/app/MiscSettings.kt b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
-index 17b4a02..c797bd2 100644
+index 4046f7a..eedd07b 100644
 --- a/app/src/main/java/me/phh/treble/app/MiscSettings.kt
 +++ b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
-@@ -64,6 +64,7 @@ object MiscSettings : Settings {
+@@ -65,6 +65,7 @@ object MiscSettings : Settings {
      val disableLeApcfExtended = "key_misc_disable_le_apcfe"
      val treatVirtualSensorsAsReal = "key_misc_treat_virtual_sensors_as_real"
      val bpfSpoofKernelVersion = "key_misc_bpf_spoof_kernel_version"
@@ -53,7 +53,7 @@ index 17b4a02..c797bd2 100644
      override fun enabled() = true
  }
 diff --git a/app/src/main/res/xml/pref_misc.xml b/app/src/main/res/xml/pref_misc.xml
-index b18b594..9ead2a6 100644
+index 9692f4c..3b6ab37 100644
 --- a/app/src/main/res/xml/pref_misc.xml
 +++ b/app/src/main/res/xml/pref_misc.xml
 @@ -81,6 +81,11 @@
@@ -64,10 +64,7 @@ index b18b594..9ead2a6 100644
 +            android:defaultValue="true"
 +            android:key="key_misc_keyguard_charging_details"
 +            android:title="Live charging details on the lock screen"
-+            android:summary="While charging, show the exact battery level, charger type, charging power and time to full, refreshed every second" />
++            android:summary="While charging, show the exact battery level, charger type, charging power and time to full, updated live" />
      </PreferenceCategory>
      <PreferenceCategory android:title="Display">
          <ListPreference
--- 
-2.47.3
-
