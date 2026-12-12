@@ -1,0 +1,570 @@
+From f34f05882537b46b750873d810cfe71914893f09 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 09:57:42 +0100
+Subject: [PATCH] treble_app: install microG and F-Droid
+
+A new "microG" screen, shown only when Play services and the Play
+Store are not system apps (vanilla builds), installs F-Droid, microG
+Services and microG Companion with one button. They are user apps:
+LineageOS spoofs the Google signature for microG signed with the
+microG key on userdebug builds and lets it be the network location
+provider from /data, so nothing has to go to /system.
+
+The app downloads F-Droid from f-droid.org/F-Droid.apk and microG from
+the latest GmsCore release on GitHub (about 130 MB, skipped when the
+installed version is the same or newer), checks the signing
+certificate of each APK against a pinned SHA-256 (F-Droid's from
+f-droid.org, microG's is the key LineageOS checks) and installs it
+through a PackageInstaller session without a prompt (system uid,
+INSTALL_PACKAGES). F-Droid is set as the installer of record of the
+microG apps, so it can update them from the microG repository that
+the vanilla builds ship (personal device_phh_treble 0015) without
+asking.
+
+microG Services then gets what its self-check asks for: the location,
+storage, accounts, notification, phone and SMS permissions (the hard
+restricted background location and SMS are allowlisted in the
+session), the draw over other apps app op and a permanent battery
+optimization exemption. A dialog offers a reboot at the end.
+
+The work runs on its own thread; leaving the screen keeps it going and
+the result shows as a toast. INTERNET is now declared explicitly.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/src/main/AndroidManifest.xml              |   1 +
+ .../java/me/phh/treble/app/MicroGInstaller.kt | 344 ++++++++++++++++++
+ .../java/me/phh/treble/app/MicroGSettings.kt  | 107 ++++++
+ .../me/phh/treble/app/SettingsActivity.kt     |   3 +
+ app/src/main/res/xml/pref_headers.xml         |   3 +
+ app/src/main/res/xml/pref_microg.xml          |   6 +
+ 6 files changed, 464 insertions(+)
+ create mode 100644 app/src/main/java/me/phh/treble/app/MicroGInstaller.kt
+ create mode 100644 app/src/main/java/me/phh/treble/app/MicroGSettings.kt
+ create mode 100644 app/src/main/res/xml/pref_microg.xml
+
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 3821ef8..85103ce 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -11,6 +11,7 @@
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+     <uses-permission android:name="android.permission.INSTALL_PACKAGES" />
+     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
++    <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+diff --git a/app/src/main/java/me/phh/treble/app/MicroGInstaller.kt b/app/src/main/java/me/phh/treble/app/MicroGInstaller.kt
+new file mode 100644
+index 0000000..715aaa5
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/MicroGInstaller.kt
+@@ -0,0 +1,344 @@
++package me.phh.treble.app
++
++import android.Manifest
++import android.app.AppOpsManager
++import android.app.PendingIntent
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
++import android.content.pm.ApplicationInfo
++import android.content.pm.PackageInfo
++import android.content.pm.PackageInstaller
++import android.content.pm.PackageManager
++import android.os.Handler
++import android.os.Looper
++import android.os.PowerExemptionManager
++import android.os.Process
++import android.util.Log
++import android.widget.Toast
++import org.json.JSONObject
++import java.io.File
++import java.io.IOException
++import java.net.HttpURLConnection
++import java.net.URL
++import java.security.MessageDigest
++import java.util.concurrent.LinkedBlockingQueue
++import java.util.concurrent.TimeUnit
++
++/**
++ * Downloads F-Droid, microG Services and microG Companion from their official sources, checks
++ * their signing certificates and installs them as user apps.
++ *
++ * LineageOS spoofs the Google signature for microG signed with the microG key on userdebug builds
++ * and lets it be the network location provider from /data, so nothing has to go to /system.
++ */
++object MicroGInstaller {
++    private const val TAG = "PHH-microG"
++
++    const val FDROID = "org.fdroid.fdroid"
++    const val SERVICES = "com.google.android.gms"
++    const val COMPANION = "com.android.vending"
++
++    private const val FDROID_URL = "https://f-droid.org/F-Droid.apk"
++    private const val MICROG_RELEASE_URL = "https://api.github.com/repos/microg/GmsCore/releases/latest"
++
++    // SHA-256 of the signing certificates, from f-droid.org/docs/Release_Channels_and_Signing_Keys
++    // and from the microG key LineageOS checks before it spoofs the signature (also the
++    // fingerprint of the microG F-Droid repository)
++    private const val FDROID_CERT = "43238d512c1e5eb2d6569f4a3afbf5523418b82e0a3ed1552770abb9a9c9ccab"
++    private const val MICROG_CERT = "9bd06727e62796c0130eb6dab39b73157451582cbd138e86c468acc395d14165"
++
++    // What the microG self-check asks for. ACCESS_BACKGROUND_LOCATION and RECEIVE_SMS are hard
++    // restricted, so they are allowlisted when the session is created.
++    private val SERVICES_PERMISSIONS = listOf(
++            Manifest.permission.ACCESS_COARSE_LOCATION,
++            Manifest.permission.ACCESS_FINE_LOCATION,
++            Manifest.permission.ACCESS_BACKGROUND_LOCATION,
++            Manifest.permission.READ_EXTERNAL_STORAGE,
++            Manifest.permission.WRITE_EXTERNAL_STORAGE,
++            Manifest.permission.GET_ACCOUNTS,
++            Manifest.permission.POST_NOTIFICATIONS,
++            Manifest.permission.READ_PHONE_STATE,
++            Manifest.permission.RECEIVE_SMS)
++    private val SERVICES_RESTRICTED = setOf(
++            Manifest.permission.ACCESS_BACKGROUND_LOCATION,
++            Manifest.permission.RECEIVE_SMS)
++
++    private class Apk(val label: String, val pkg: String, val url: String, val cert: String,
++                      val version: Long = -1)
++
++    interface Listener {
++        fun onProgress(text: String)
++        fun onDone(error: String?)
++    }
++
++    @Volatile var listener: Listener? = null
++    @Volatile var running = false
++        private set
++    @Volatile var progress = ""
++        private set
++
++    private val main = Handler(Looper.getMainLooper())
++
++    /** Google apps builds ship the real Play services and Play Store, microG can't replace them. */
++    fun available(pm: PackageManager) = listOf(SERVICES, COMPANION).none { isSystemPackage(pm, it) }
++
++    private fun isSystemPackage(pm: PackageManager, pkg: String) = try {
++        val ai = pm.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES)
++        (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
++    } catch (e: PackageManager.NameNotFoundException) {
++        false
++    }
++
++    private fun installedVersion(pm: PackageManager, pkg: String): PackageInfo? = try {
++        pm.getPackageInfo(pkg, 0)
++    } catch (e: PackageManager.NameNotFoundException) {
++        null
++    }
++
++    fun status(pm: PackageManager) =
++            listOf("F-Droid" to FDROID, "microG Services" to SERVICES, "microG Companion" to COMPANION)
++                    .joinToString("\n") { (label, pkg) ->
++                        "$label: " + (installedVersion(pm, pkg)?.versionName ?: "not installed")
++                    }
++
++    fun start(ctxt: Context) {
++        if (running) return
++        running = true
++        progress = "Starting..."
++        val app = ctxt.applicationContext
++        Thread {
++            val error = try {
++                installAll(app)
++                null
++            } catch (e: Exception) {
++                Log.e(TAG, "microG install failed", e)
++                e.message ?: e.toString()
++            }
++            main.post {
++                running = false
++                val l = listener
++                if (l != null) {
++                    l.onDone(error)
++                } else {
++                    Toast.makeText(app,
++                            if (error == null) "microG and F-Droid installed, reboot to finish"
++                            else "microG install failed: $error",
++                            Toast.LENGTH_LONG).show()
++                }
++            }
++        }.start()
++    }
++
++    private fun report(text: String) {
++        progress = text
++        main.post { listener?.onProgress(text) }
++    }
++
++    private fun installAll(ctxt: Context) {
++        val pm = ctxt.packageManager
++
++        report("Looking for the latest microG release...")
++        val apks = mutableListOf(Apk("F-Droid", FDROID, FDROID_URL, FDROID_CERT))
++        apks += latestMicroG()
++
++        for (apk in apks) {
++            val installed = installedVersion(pm, apk.pkg)?.longVersionCode ?: -1
++            if (apk.version != -1L && installed >= apk.version) {
++                Log.d(TAG, "${apk.pkg} $installed is up to date")
++                continue
++            }
++            val file = File(ctxt.cacheDir, "${apk.pkg}.apk")
++            try {
++                download(apk, file)
++                report("Checking ${apk.label}...")
++                val info = verify(pm, apk, file)
++                if (installed >= info.longVersionCode) {
++                    Log.d(TAG, "${apk.pkg} $installed is up to date")
++                    continue
++                }
++                report("Installing ${apk.label}...")
++                install(ctxt, apk, file)
++            } finally {
++                file.delete()
++            }
++        }
++
++        report("Setting up microG Services...")
++        setUpServices(ctxt)
++    }
++
++    private fun connect(url: String, accept: String? = null): HttpURLConnection {
++        val conn = URL(url).openConnection() as HttpURLConnection
++        conn.connectTimeout = 15000
++        conn.readTimeout = 30000
++        // api.github.com refuses requests without a user agent
++        conn.setRequestProperty("User-Agent", "TrebleApp")
++        if (accept != null) conn.setRequestProperty("Accept", accept)
++        if (conn.responseCode != HttpURLConnection.HTTP_OK) {
++            val code = conn.responseCode
++            conn.disconnect()
++            throw IOException("HTTP $code from ${URL(url).host}")
++        }
++        return conn
++    }
++
++    /** microG Services and microG Companion from the latest stable GmsCore release. */
++    private fun latestMicroG(): List<Apk> {
++        val conn = connect(MICROG_RELEASE_URL, "application/vnd.github+json")
++        val json = try {
++            conn.inputStream.bufferedReader().use { it.readText() }
++        } finally {
++            conn.disconnect()
++        }
++        val assets = JSONObject(json).getJSONArray("assets")
++        fun find(label: String, pkg: String): Apk {
++            // The -hw builds are for Huawei devices
++            val name = Regex(Regex.escape(pkg) + "-(\\d+)\\.apk")
++            for (i in 0 until assets.length()) {
++                val asset = assets.getJSONObject(i)
++                val match = name.matchEntire(asset.getString("name")) ?: continue
++                return Apk(label, pkg, asset.getString("browser_download_url"), MICROG_CERT,
++                        match.groupValues[1].toLong())
++            }
++            throw IOException("$label is missing from the latest microG release")
++        }
++        return listOf(find("microG Services", SERVICES), find("microG Companion", COMPANION))
++    }
++
++    private fun download(apk: Apk, file: File) {
++        report("Downloading ${apk.label}...")
++        val conn = connect(apk.url)
++        try {
++            val total = conn.contentLengthLong
++            var done = 0L
++            var shown = -1L
++            val buffer = ByteArray(512 * 1024)
++            conn.inputStream.use { input ->
++                file.outputStream().use { output ->
++                    while (true) {
++                        val n = input.read(buffer)
++                        if (n < 0) break
++                        output.write(buffer, 0, n)
++                        done += n
++                        val mb = done / (1024 * 1024)
++                        if (mb != shown) {
++                            shown = mb
++                            report("Downloading ${apk.label}... " +
++                                    if (total > 0) "$mb / ${total / (1024 * 1024)} MB" else "$mb MB")
++                        }
++                    }
++                }
++            }
++            if (total > 0 && done != total) throw IOException("${apk.label}: download cut short")
++        } finally {
++            conn.disconnect()
++        }
++    }
++
++    /** Parsing with GET_SIGNING_CERTIFICATES verifies the APK signature. */
++    private fun verify(pm: PackageManager, apk: Apk, file: File): PackageInfo {
++        val info = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNING_CERTIFICATES)
++                ?: throw IOException("${apk.label}: the download is not a valid APK")
++        if (info.packageName != apk.pkg)
++            throw IOException("${apk.label}: unexpected package ${info.packageName}")
++        val signing = info.signingInfo ?: throw IOException("${apk.label}: the APK is not signed")
++        // A rotated key carries the old certificate in its history
++        val certs = if (signing.hasMultipleSigners()) signing.apkContentsSigners
++                else signing.signingCertificateHistory
++        val trusted = certs.any { cert ->
++            MessageDigest.getInstance("SHA-256").digest(cert.toByteArray())
++                    .joinToString("") { "%02x".format(it) } == apk.cert
++        }
++        if (!trusted) throw IOException("${apk.label}: unexpected signing certificate")
++        return info
++    }
++
++    private fun install(ctxt: Context, apk: Apk, file: File) {
++        val pm = ctxt.packageManager
++        val pi = pm.packageInstaller
++        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
++        params.setAppPackageName(apk.pkg)
++        params.setInstallReason(PackageManager.INSTALL_REASON_USER)
++        if (apk.pkg == SERVICES) params.setWhitelistedRestrictedPermissions(SERVICES_RESTRICTED)
++        // F-Droid becomes the installer of record, so it can update microG without asking
++        if (apk.pkg != FDROID && installedVersion(pm, FDROID) != null)
++            params.setInstallerPackageName(FDROID)
++
++        val sessionId = pi.createSession(params)
++        val action = "me.phh.treble.app.MicroGInstalled.$sessionId"
++        val results = LinkedBlockingQueue<Intent>()
++        val receiver = object : BroadcastReceiver() {
++            override fun onReceive(context: Context, intent: Intent) {
++                results.put(intent)
++            }
++        }
++        ctxt.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
++        try {
++            try {
++                pi.openSession(sessionId).use { session ->
++                    session.openWrite("base.apk", 0, file.length()).use { output ->
++                        file.inputStream().use { it.copyTo(output, 512 * 1024) }
++                        session.fsync(output)
++                    }
++                    session.commit(PendingIntent.getBroadcast(ctxt, sessionId,
++                            Intent(action).setPackage(ctxt.packageName),
++                            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE).intentSender)
++                }
++            } catch (e: Exception) {
++                pi.abandonSession(sessionId)
++                throw e
++            }
++
++            while (true) {
++                val result = results.poll(5, TimeUnit.MINUTES)
++                        ?: throw IOException("${apk.label}: the installation timed out")
++                when (val status = result.getIntExtra(PackageInstaller.EXTRA_STATUS,
++                        PackageInstaller.STATUS_FAILURE)) {
++                    PackageInstaller.STATUS_SUCCESS -> return
++                    // Not expected with INSTALL_PACKAGES, but let the user confirm if asked
++                    PackageInstaller.STATUS_PENDING_USER_ACTION -> {
++                        @Suppress("DEPRECATION")
++                        val confirm = result.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
++                        if (confirm != null)
++                            ctxt.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
++                    }
++                    else -> throw IOException("${apk.label}: " +
++                            (result.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"))
++                }
++            }
++        } finally {
++            ctxt.unregisterReceiver(receiver)
++        }
++    }
++
++    /** The permissions and the battery exemption the microG self-check asks for. */
++    private fun setUpServices(ctxt: Context) {
++        val pm = ctxt.packageManager
++        val info = pm.getPackageInfo(SERVICES, PackageManager.GET_PERMISSIONS)
++        val requested = info.requestedPermissions?.toSet() ?: emptySet()
++        for (permission in SERVICES_PERMISSIONS) {
++            if (permission !in requested) continue
++            try {
++                pm.grantRuntimePermission(SERVICES, permission, Process.myUserHandle())
++            } catch (e: Exception) {
++                // The storage permissions can't be granted to apps targeting Android 13+
++                Log.d(TAG, "Not granting $permission: ${e.message}")
++            }
++        }
++        try {
++            ctxt.getSystemService(AppOpsManager::class.java).setMode(
++                    AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, info.applicationInfo.uid, SERVICES,
++                    AppOpsManager.MODE_ALLOWED)
++        } catch (e: Exception) {
++            Log.w(TAG, "Could not allow microG to draw over other apps", e)
++        }
++        try {
++            // Push messages need a stable background connection
++            ctxt.getSystemService(PowerExemptionManager::class.java).addToPermanentAllowList(SERVICES)
++        } catch (e: Exception) {
++            Log.w(TAG, "Could not exempt microG from battery optimization", e)
++        }
++    }
++}
+diff --git a/app/src/main/java/me/phh/treble/app/MicroGSettings.kt b/app/src/main/java/me/phh/treble/app/MicroGSettings.kt
+new file mode 100644
+index 0000000..a395274
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/MicroGSettings.kt
+@@ -0,0 +1,107 @@
++package me.phh.treble.app
++
++import android.app.AlertDialog
++import android.os.Bundle
++import android.os.PowerManager
++import androidx.preference.Preference
++
++object MicroGSettings : Settings {
++    val install = "key_microg_install"
++
++    // The header is hidden on Google apps builds, see MicroGInstaller.available()
++    override fun enabled() = true
++}
++
++class MicroGSettingsFragment : SettingsFragment(), MicroGInstaller.Listener {
++    override val preferencesResId = R.xml.pref_microg
++
++    private var progressDialog: AlertDialog? = null
++
++    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
++        super.onCreatePreferences(savedInstanceState, rootKey)
++
++        val install = findPreference<Preference>(MicroGSettings.install)!!
++        install.setOnPreferenceClickListener {
++            if (MicroGInstaller.running) {
++                showProgress(MicroGInstaller.progress)
++                return@setOnPreferenceClickListener true
++            }
++            AlertDialog.Builder(activity)
++                    .setTitle("Install microG and F-Droid")
++                    .setMessage("Downloads F-Droid from f-droid.org and the latest microG Services " +
++                            "and microG Companion from github.com/microg (about 130 MB), checks " +
++                            "their signing certificates and installs them.\n\n" +
++                            "microG Services gets the permissions its self-check asks for " +
++                            "(location, phone, accounts, SMS, notifications, display over other " +
++                            "apps) and is exempted from battery optimization.\n\n" +
++                            "F-Droid keeps microG up to date from the microG repository.")
++                    .setPositiveButton("Install") { _, _ ->
++                        MicroGInstaller.start(activity)
++                        showProgress(MicroGInstaller.progress)
++                    }
++                    .setNegativeButton(android.R.string.cancel, null)
++                    .show()
++            return@setOnPreferenceClickListener true
++        }
++    }
++
++    override fun onResume() {
++        super.onResume()
++        MicroGInstaller.listener = this
++        updateStatus()
++        if (MicroGInstaller.running) showProgress(MicroGInstaller.progress)
++    }
++
++    override fun onPause() {
++        super.onPause()
++        // The installation goes on, the result shows as a toast
++        if (MicroGInstaller.listener === this) MicroGInstaller.listener = null
++        progressDialog?.dismiss()
++        progressDialog = null
++    }
++
++    private fun updateStatus() {
++        findPreference<Preference>(MicroGSettings.install)?.summary =
++                MicroGInstaller.status(activity.packageManager)
++    }
++
++    private fun showProgress(text: String) {
++        val dialog = progressDialog
++        if (dialog != null) {
++            dialog.setMessage(text)
++            return
++        }
++        progressDialog = AlertDialog.Builder(activity)
++                .setTitle("Installing microG")
++                .setMessage(text)
++                .setCancelable(false)
++                .show()
++    }
++
++    override fun onProgress(text: String) {
++        progressDialog?.setMessage(text)
++    }
++
++    override fun onDone(error: String?) {
++        progressDialog?.dismiss()
++        progressDialog = null
++        updateStatus()
++        if (error != null) {
++            AlertDialog.Builder(activity)
++                    .setTitle("microG installation failed")
++                    .setMessage(error)
++                    .setPositiveButton(android.R.string.ok, null)
++                    .show()
++            return
++        }
++        AlertDialog.Builder(activity)
++                .setTitle("microG installed")
++                .setMessage("Reboot to finish. Then open microG Settings > Self-Check and add " +
++                        "your Google account there if you want one.")
++                .setPositiveButton("Reboot") { _, _ ->
++                    activity.getSystemService(PowerManager::class.java).reboot(null)
++                }
++                .setNegativeButton("Later", null)
++                .show()
++    }
++}
+diff --git a/app/src/main/java/me/phh/treble/app/SettingsActivity.kt b/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
+index 4cfe03f..0dbfc32 100644
+--- a/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
++++ b/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
+@@ -75,6 +75,8 @@ class SettingsActivity : PreferenceActivity() {
+             target.removeIf { it.fragment == NubiaSettingsFragment::class.java.name }
+         if (!ImsSettings.enabled())
+             target.removeIf { it.fragment == ImsSettingsFragment::class.java.name }
++        if (!MicroGInstaller.available(packageManager))
++            target.removeIf { it.fragment == MicroGSettingsFragment::class.java.name }
+         if (!CustomSettings.enabled())
+             target.removeIf { it.fragment == CustomSettingsFragment::class.java.name }
+         if (!Unihertz8849Settings.enabled())
+@@ -105,6 +107,7 @@ class SettingsActivity : PreferenceActivity() {
+                 || MyDeviceSettingsFragment::class.java.name == fragmentName
+                 || NubiaSettingsFragment::class.java.name == fragmentName
+                 || ImsSettingsFragment::class.java.name == fragmentName
++                || MicroGSettingsFragment::class.java.name == fragmentName
+                 || CustomSettingsFragment::class.java.name == fragmentName
+                 || AudioEffectsFragment::class.java.name == fragmentName
+                 || Unihertz8849SettingsFragment::class.java.name == fragmentName
+diff --git a/app/src/main/res/xml/pref_headers.xml b/app/src/main/res/xml/pref_headers.xml
+index 6641f8e..8ffae25 100644
+--- a/app/src/main/res/xml/pref_headers.xml
++++ b/app/src/main/res/xml/pref_headers.xml
+@@ -47,6 +47,9 @@
+     <header
+         android:fragment="me.phh.treble.app.ImsSettingsFragment"
+         android:title="IMS features" />
++    <header
++        android:fragment="me.phh.treble.app.MicroGSettingsFragment"
++        android:title="microG" />
+     <header
+         android:fragment="me.phh.treble.app.CustomSettingsFragment"
+         android:title="Customization features" />
+diff --git a/app/src/main/res/xml/pref_microg.xml b/app/src/main/res/xml/pref_microg.xml
+new file mode 100644
+index 0000000..0fec3e1
+--- /dev/null
++++ b/app/src/main/res/xml/pref_microg.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<PreferenceScreen
++	xmlns:android="http://schemas.android.com/apk/res/android">
++    <Preference android:title="Install microG and F-Droid"
++        android:key="key_microg_install" />
++</PreferenceScreen>
+-- 
+2.47.3
+
