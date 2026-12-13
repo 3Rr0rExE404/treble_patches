@@ -1,0 +1,113 @@
+From ac6db040085b3d3bb7f54df1c71df57109e35093 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 15:03:31 +0100
+Subject: [PATCH] lmkd: stay up without psi triggers only when the kernel has
+ none
+
+"lmkd: stay up without monitors on legacy kernels" keeps lmkd running
+when init_monitors() fails at startup, on any kernel. Two gaps:
+
+- system_server sends LMK_START_MONITORING once boot completes, and a
+  failed init_monitors() there still exits. On a kernel without psi
+  lmkd therefore crashed once on every boot.
+- On a kernel with psi a passing failure (no memory, for example) at
+  startup left lmkd without monitors until the next boot, where
+  upstream exits so that init restarts it and it tries again.
+
+psi_triggers_supported() tells the two apart: no
+/proc/pressure/memory (no psi, 4.20+), a read-only one (psi without
+triggers, which came in 5.2 and were backported to some Android
+kernels only) or EINVAL/EIO on a trigger write mean the kernel cannot
+monitor memory pressure. Only then lmkd goes on without monitors, at
+startup and on LMK_START_MONITORING; every other failure exits like
+upstream. The probe writes a "some 500 ms in 2 s" trigger, which is
+valid for privileged and unprivileged writers.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I874edf419ae1f826180c2190aea10b597446c7c4
+---
+ lmkd.cpp | 40 +++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 39 insertions(+), 1 deletion(-)
+
+diff --git a/lmkd.cpp b/lmkd.cpp
+index c4a4afe..71384ef 100644
+--- a/lmkd.cpp
++++ b/lmkd.cpp
+@@ -30,6 +30,7 @@
+ #include <sys/mman.h>
+ #include <sys/pidfd.h>
+ #include <sys/socket.h>
++#include <sys/stat.h>
+ #include <sys/syscall.h>
+ #include <sys/sysinfo.h>
+ #include <time.h>
+@@ -574,6 +575,7 @@ static long page_k; /* page size in kB */
+ 
+ static bool update_props();
+ static bool init_monitors();
++static bool psi_triggers_supported();
+ static void destroy_monitors();
+ static void init_memevent();
+ 
+@@ -1633,6 +1635,11 @@ static void ctrl_command_handler(int dsock_idx) {
+         }
+ 
+         if (!init_monitors()) {
++            if (!psi_triggers_supported()) {
++                // [GSI] a restart would fail the same way: the kernel has no psi triggers
++                ALOGE("No psi triggers in this kernel, memory pressure is not monitored");
++                return;
++            }
+             /* Failure to start psi monitoring, crash to be restarted */
+             ALOGE("Failure to initialize monitoring. Exiting...");
+             exit(1);
+@@ -3646,6 +3653,32 @@ static void kernel_event_handler(int data __unused, uint32_t events __unused,
+     poll_kernel(kpoll_fd);
+ }
+ 
++/*
++ * [GSI] Whether the kernel can create psi triggers at all. Legacy vendor kernels have no psi
++ * (4.20+, no /proc/pressure/memory), read-only psi (triggers came in 5.2 and were backported to
++ * some Android kernels only) or reject the trigger write. Any other failure counts as supported,
++ * so it is handled like upstream.
++ */
++static bool psi_triggers_supported() {
++    struct stat st;
++    if (stat(psi_resource_file[PSI_MEMORY], &st) != 0) {
++        return errno != ENOENT;
++    }
++    if (!(st.st_mode & (S_IWUSR | S_IWGRP | S_IWOTH))) {
++        return false;
++    }
++    int fd = TEMP_FAILURE_RETRY(open(psi_resource_file[PSI_MEMORY], O_WRONLY | O_CLOEXEC));
++    if (fd < 0) {
++        return true;
++    }
++    // A 2 s window is valid for privileged and unprivileged triggers alike
++    static const char trigger[] = "some 500000 2000000";
++    const ssize_t res = TEMP_FAILURE_RETRY(write(fd, trigger, sizeof(trigger)));
++    const int err = errno;
++    close(fd);
++    return res >= 0 || (err != EINVAL && err != EIO);
++}
++
+ static bool init_monitors() {
+     ALOGI("Wakeup counter is reset from %" PRIu64 " to 0", mp_event_count);
+     mp_event_count = 0;
+@@ -3826,7 +3859,12 @@ static int init(void) {
+                 // lowmemorykiller interface nor psi (4.20+). exiting here makes
+                 // init restart us in a tight loop for the whole boot; stay up
+                 // and answer the control socket instead, degraded but alive.
+-                ALOGE("Failed to initialize PSI monitors, continuing without them");
++                // Kernels with psi triggers fail like upstream, so a passing
++                // failure is retried by the restart.
++                if (psi_triggers_supported()) {
++                    return -1;
++                }
++                ALOGE("No psi triggers in this kernel, continuing without memory pressure monitors");
+             }
+         }
+         /* let the others know it does support reporting kills */
+-- 
+2.47.3
+
