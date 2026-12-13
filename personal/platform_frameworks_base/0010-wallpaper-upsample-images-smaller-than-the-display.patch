@@ -1,0 +1,93 @@
+From fc40a8cacc7697a59b6f964deec2409232792a60 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 00:17:48 +0100
+Subject: [PATCH] wallpaper: upsample images smaller than the display
+
+WallpaperCropper only ever downsampled the image it saves for
+ImageWallpaper (sampleSize >= 1). An image smaller than the display,
+such as 784x1168 on the 1220x2712 POCO X7 Pro, was therefore kept at
+its size, and the compositor scaled the buffer up 2.32x on every frame.
+The MediaTek composer does that with its hardware scaler, and the
+wallpaper visibly shimmered sideways on the lock screen and the home
+screen; with hardware overlays turned off (GPU composition) it was
+still.
+
+Let the sample size go below 1, so that the crop covers the display, as
+ImageDecoder.setTargetSize scales up with linear filtering. The crop
+hints given to the window manager are already divided by mSampleSize,
+so the shown part stays the same. Upsample at most until the longer
+side of the image matches the longest display dimension: that covers
+the natural orientation, while the small default crops of the other
+orientation would blow the bitmap up several times (2712x4041 instead
+of 1821x2712 on the POCO X7 Pro). Images at least as large as the
+display come out as before.
+
+Also put the parenthesis of the max crop size limit where it belongs:
+it divided only the height by the limit, so very tall images were not
+downsampled to it.
+
+The new size applies when a wallpaper is set.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: Ibc7a76c2efec56ee9e1e38ff6b3d4e202be6c828
+---
+ .../server/wallpaper/WallpaperCropper.java    | 29 ++++++++++++++-----
+ 1 file changed, 21 insertions(+), 8 deletions(-)
+
+diff --git a/services/core/java/com/android/server/wallpaper/WallpaperCropper.java b/services/core/java/com/android/server/wallpaper/WallpaperCropper.java
+index 77b814b2bcdd..583b3f36c8d2 100644
+--- a/services/core/java/com/android/server/wallpaper/WallpaperCropper.java
++++ b/services/core/java/com/android/server/wallpaper/WallpaperCropper.java
+@@ -655,28 +655,41 @@ public class WallpaperCropper {
+ 
+             float sampleSize = Float.MAX_VALUE;
+             // If all crops for all orientations have more width and height in pixel
+-            // than the display for this orientation, downsample the image
++            // than the display for this orientation, downsample the image.
++            // If a crop has less, upsample the image so that the crop covers the display:
++            // otherwise the compositor scales the small buffer up on every frame, and the
++            // hardware scalers of some composers (MediaTek) make the wallpaper shimmer.
+             for (int i = 0; i < defaultCrops.size(); i++) {
+                 int orientation = defaultCrops.keyAt(i);
+                 Rect crop = defaultCrops.valueAt(i);
+                 Point displayForThisOrientation = mWallpaperDisplayHelper
+                         .getDefaultDisplaySizes().get(orientation);
+                 if (displayForThisOrientation == null) continue;
+-                float sampleSizeForThisOrientation = Math.max(1f, Math.min(
++                float sampleSizeForThisOrientation = Math.min(
+                         (float) crop.width() / displayForThisOrientation.x,
+-                        (float) crop.height() / displayForThisOrientation.y));
++                        (float) crop.height() / displayForThisOrientation.y);
+                 sampleSize = Math.min(sampleSize, sampleSizeForThisOrientation);
+             }
++            if (sampleSize == Float.MAX_VALUE || !(sampleSize > 0f)) {
++                sampleSize = 1f;
++            }
+             // If the total crop has more width or height than either the max texture size
+-            // or twice the largest display dimension, downsample the image
++            // or twice the largest display dimension, downsample the image (and never
++            // upsample it beyond that)
+             int maxCropSize = Math.min(
+                     2 * mWallpaperDisplayHelper.getDefaultDisplayLargestDimension(),
+                     GLHelper.getMaxTextureSize());
+-            float minimumSampleSize = Math.max(1f, Math.max(
+-                    (float) cropHint.height() / maxCropSize,
+-                    (float) cropHint.width()) / maxCropSize);
++            int largestCropSide = Math.max(cropHint.height(), cropHint.width());
++            float minimumSampleSize = (float) largestCropSide / maxCropSize;
+             sampleSize = Math.max(sampleSize, minimumSampleSize);
+-            needScale = sampleSize > 1f;
++            if (sampleSize < 1f) {
++                // Upsample at most until the longer side of the image matches the longest
++                // display dimension: that covers the natural orientation, and the small crops
++                // of the other orientations would otherwise blow the bitmap up several times
++                sampleSize = Math.min(1f, Math.max(sampleSize, (float) largestCropSide
++                        / mWallpaperDisplayHelper.getDefaultDisplayLargestDimension()));
++            }
++            needScale = sampleSize != 1f;
+ 
+             if (DEBUG_CROP) {
+                 Slog.v(TAG, "crop: w=" + cropHint.width() + " h=" + cropHint.height());
+-- 
+2.47.3
+
