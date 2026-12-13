@@ -1,0 +1,905 @@
+From 76e118d65437a72899ee9c87495dbb4c860e58d0 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 22:43:06 +0100
+Subject: [PATCH] Settings: live charging line and live battery information
+
+Battery page: while the battery charges, show the live charging line of
+the lock screen ("58.27% | USB_PD: 44.42W | ETA: 35 min") in place of
+the charging status under the battery level. It follows the same
+persist.sys.phh.keyguard_charging_details switch (treble app "Live
+charging details", default on). The charge counter and the battery
+current are read every 200 ms on a background thread and the level
+moves between the steps of the counter with the ChargeCounterEstimator
+of SettingsLib, like on the lock screen; the capacity, the voltage, the
+charger type (/sys/class/power_supply/usb/real_type on Xiaomi kernels)
+and the time to full are read once a second. The text changes in place,
+without the fade of a rebound preference. When the battery is full, on
+hold or not charging, or the switch is off, the stock text shows.
+
+Battery information page:
+- voltage and temperature come from /sys/class/power_supply/battery
+  when the vendor policy lets Settings read it (the POCO X7 Pro does),
+  because the battery broadcast moves the voltage only in 1% steps at
+  most every 20 s; the broadcast stays the fallback
+- new rows: the battery current and the remaining charge (charge
+  counter, with its share of the maximum capacity)
+- these four rows refresh once a second while the page is shown, with
+  the change animation of the list turned off
+- the cycle count and its footer show wherever the battery reports a
+  count: a GSI cannot set config_show_battery_cycle_count for each device
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I4d40abb698bd231bd43ae788660a05f8880095ad
+---
+ res/values-pl/battery_info_live_strings.xml   |  20 ++
+ res/values/battery_info_live_strings.xml      |  22 +++
+ res/xml/battery_info.xml                      |  14 ++
+ .../BatteryChargePreferenceController.java    |  65 +++++++
+ .../BatteryCurrentPreferenceController.java   |  63 +++++++
+ ...BatteryCycleCountPreferenceController.java |  16 +-
+ .../batteryinfo/BatteryInfoFragment.java      |  19 +-
+ ...atteryTemperaturePreferenceController.java |  13 +-
+ .../BatteryVoltagePreferenceController.java   |  13 +-
+ .../LiveBatteryInfoPreferenceController.java  | 103 +++++++++++
+ .../BatteryHeaderTextPreference.java          |  19 ++
+ ...BatteryHeaderTextPreferenceController.java |  88 ++++++++-
+ .../settings/fuelgauge/LiveChargingLine.java  | 173 ++++++++++++++++++
+ 13 files changed, 611 insertions(+), 17 deletions(-)
+ create mode 100644 res/values-pl/battery_info_live_strings.xml
+ create mode 100644 res/values/battery_info_live_strings.xml
+ create mode 100644 src/com/android/settings/deviceinfo/batteryinfo/BatteryChargePreferenceController.java
+ create mode 100644 src/com/android/settings/deviceinfo/batteryinfo/BatteryCurrentPreferenceController.java
+ create mode 100644 src/com/android/settings/deviceinfo/batteryinfo/LiveBatteryInfoPreferenceController.java
+ create mode 100644 src/com/android/settings/fuelgauge/LiveChargingLine.java
+
+diff --git a/res/values-pl/battery_info_live_strings.xml b/res/values-pl/battery_info_live_strings.xml
+new file mode 100644
+index 00000000000..5e82eb00571
+--- /dev/null
++++ b/res/values-pl/battery_info_live_strings.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Copyright (C) 2026 3Rr0rExE404
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++<resources>
++    <string name="battery_current">Prąd</string>
++    <string name="battery_charge">Aktualny ładunek</string>
++</resources>
+diff --git a/res/values/battery_info_live_strings.xml b/res/values/battery_info_live_strings.xml
+new file mode 100644
+index 00000000000..4989d543557
+--- /dev/null
++++ b/res/values/battery_info_live_strings.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Copyright (C) 2026 3Rr0rExE404
++
++     Licensed under the Apache License, Version 2.0 (the "License");
++     you may not use this file except in compliance with the License.
++     You may obtain a copy of the License at
++
++          http://www.apache.org/licenses/LICENSE-2.0
++
++     Unless required by applicable law or agreed to in writing, software
++     distributed under the License is distributed on an "AS IS" BASIS,
++     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++     See the License for the specific language governing permissions and
++     limitations under the License.
++-->
++<resources>
++    <!-- Battery information: the battery current, refreshed live -->
++    <string name="battery_current">Current</string>
++    <!-- Battery information: the charge in the battery now and its share of the maximum capacity -->
++    <string name="battery_charge">Remaining charge</string>
++</resources>
+diff --git a/res/xml/battery_info.xml b/res/xml/battery_info.xml
+index 8729e615f40..c720454a340 100644
+--- a/res/xml/battery_info.xml
++++ b/res/xml/battery_info.xml
+@@ -50,6 +50,13 @@
+         settings:controller="com.android.settings.deviceinfo.batteryinfo.BatteryVoltagePreferenceController"
+         settings:enableCopying="true"/>
+ 
++    <Preference
++        android:key="battery_info_current"
++        android:title="@string/battery_current"
++        android:summary="@string/summary_placeholder"
++        settings:controller="com.android.settings.deviceinfo.batteryinfo.BatteryCurrentPreferenceController"
++        settings:enableCopying="true"/>
++
+     <Preference
+         android:key="battery_info_design_capacity"
+         android:title="@string/battery_design_capacity"
+@@ -64,6 +71,13 @@
+         settings:controller="com.android.settings.deviceinfo.batteryinfo.BatteryMaximumCapacityPreferenceController"
+         settings:enableCopying="true"/>
+ 
++    <Preference
++        android:key="battery_info_charge"
++        android:title="@string/battery_charge"
++        android:summary="@string/summary_placeholder"
++        settings:controller="com.android.settings.deviceinfo.batteryinfo.BatteryChargePreferenceController"
++        settings:enableCopying="true"/>
++
+     <Preference
+         android:key="battery_info_manufacture_date"
+         android:title="@string/battery_manufacture_date"
+diff --git a/src/com/android/settings/deviceinfo/batteryinfo/BatteryChargePreferenceController.java b/src/com/android/settings/deviceinfo/batteryinfo/BatteryChargePreferenceController.java
+new file mode 100644
+index 00000000000..94435d66169
+--- /dev/null
++++ b/src/com/android/settings/deviceinfo/batteryinfo/BatteryChargePreferenceController.java
+@@ -0,0 +1,65 @@
++/*
++ * Copyright (C) 2026 3Rr0rExE404
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.deviceinfo.batteryinfo;
++
++import android.content.Context;
++import android.os.BatteryManager;
++
++import com.android.settings.R;
++import com.android.settingslib.fuelgauge.BatteryUtils;
++
++/**
++ * A controller that shows the charge in the battery now, from the charge counter, and its share
++ * of the maximum capacity, refreshed once a second.
++ */
++public class BatteryChargePreferenceController extends LiveBatteryInfoPreferenceController {
++
++    public BatteryChargePreferenceController(Context context, String preferenceKey) {
++        super(context, preferenceKey);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return readChargeUah() > 0 ? AVAILABLE : CONDITIONALLY_UNAVAILABLE;
++    }
++
++    @Override
++    public CharSequence getSummary() {
++        final long chargeUah = readChargeUah();
++        if (chargeUah <= 0) {
++            return null;
++        }
++        final int chargeMah = (int) (chargeUah / 1000);
++        final int maxCapacityUah = BatteryUtils.getBatteryIntent(mContext)
++                .getIntExtra(BatteryManager.EXTRA_MAXIMUM_CAPACITY, -1);
++        if (maxCapacityUah > 0) {
++            final int percentage =
++                    (int) Math.min(100, Math.round(chargeUah * 100.0 / maxCapacityUah));
++            return mContext.getString(
++                    R.string.battery_maximum_capacity_summary, chargeMah, percentage);
++        }
++        return mContext.getString(R.string.battery_design_capacity_summary, chargeMah);
++    }
++
++    private long readChargeUah() {
++        final BatteryManager batteryManager = mContext.getSystemService(BatteryManager.class);
++        final long chargeUah = batteryManager != null
++                ? batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
++                : Long.MIN_VALUE;
++        return chargeUah != Long.MIN_VALUE ? chargeUah : -1;
++    }
++}
+diff --git a/src/com/android/settings/deviceinfo/batteryinfo/BatteryCurrentPreferenceController.java b/src/com/android/settings/deviceinfo/batteryinfo/BatteryCurrentPreferenceController.java
+new file mode 100644
+index 00000000000..dac4bd47239
+--- /dev/null
++++ b/src/com/android/settings/deviceinfo/batteryinfo/BatteryCurrentPreferenceController.java
+@@ -0,0 +1,63 @@
++/*
++ * Copyright (C) 2026 3Rr0rExE404
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.deviceinfo.batteryinfo;
++
++import android.content.Context;
++import android.icu.text.MeasureFormat;
++import android.icu.text.NumberFormat;
++import android.icu.util.Measure;
++import android.icu.util.MeasureUnit;
++import android.os.BatteryManager;
++
++import java.util.Locale;
++
++/**
++ * A controller that shows the battery current, refreshed once a second. The sign is left out
++ * because kernels differ in it; the battery status tells the direction.
++ */
++public class BatteryCurrentPreferenceController extends LiveBatteryInfoPreferenceController {
++
++    public BatteryCurrentPreferenceController(Context context, String preferenceKey) {
++        super(context, preferenceKey);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        return readCurrentUa() != Long.MIN_VALUE ? AVAILABLE : CONDITIONALLY_UNAVAILABLE;
++    }
++
++    @Override
++    public CharSequence getSummary() {
++        final long currentUa = readCurrentUa();
++        if (currentUa == Long.MIN_VALUE) {
++            return null;
++        }
++        final Locale locale = Locale.getDefault();
++        final NumberFormat number = NumberFormat.getInstance(locale);
++        number.setMinimumFractionDigits(2);
++        number.setMaximumFractionDigits(2);
++        return MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT, number)
++                .format(new Measure(Math.abs(currentUa) / 1e6, MeasureUnit.AMPERE));
++    }
++
++    private long readCurrentUa() {
++        final BatteryManager batteryManager = mContext.getSystemService(BatteryManager.class);
++        return batteryManager != null
++                ? batteryManager.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
++                : Long.MIN_VALUE;
++    }
++}
+diff --git a/src/com/android/settings/deviceinfo/batteryinfo/BatteryCycleCountPreferenceController.java b/src/com/android/settings/deviceinfo/batteryinfo/BatteryCycleCountPreferenceController.java
+index f7dff9d3d8f..ab6f85ecd2a 100644
+--- a/src/com/android/settings/deviceinfo/batteryinfo/BatteryCycleCountPreferenceController.java
++++ b/src/com/android/settings/deviceinfo/batteryinfo/BatteryCycleCountPreferenceController.java
+@@ -36,8 +36,20 @@ public class BatteryCycleCountPreferenceController extends BasePreferenceControl
+ 
+     @Override
+     public int getAvailabilityStatus() {
+-        return mContext.getResources().getBoolean(R.bool.config_show_battery_cycle_count)
+-                ? AVAILABLE : UNSUPPORTED_ON_DEVICE;
++        return isCycleCountShown(mContext) ? AVAILABLE : UNSUPPORTED_ON_DEVICE;
++    }
++
++    /**
++     * Whether the cycle count shows: with config_show_battery_cycle_count, or, because a GSI
++     * cannot set the config for each device, wherever the battery reports a count.
++     */
++    static boolean isCycleCountShown(Context context) {
++        if (context.getResources().getBoolean(R.bool.config_show_battery_cycle_count)) {
++            return true;
++        }
++        final Intent batteryIntent = BatteryUtils.getBatteryIntent(context);
++        return batteryIntent != null
++                && batteryIntent.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1) > 0;
+     }
+ 
+     @Override
+diff --git a/src/com/android/settings/deviceinfo/batteryinfo/BatteryInfoFragment.java b/src/com/android/settings/deviceinfo/batteryinfo/BatteryInfoFragment.java
+index cd49cb5cef6..ce9d1aa4a2c 100644
+--- a/src/com/android/settings/deviceinfo/batteryinfo/BatteryInfoFragment.java
++++ b/src/com/android/settings/deviceinfo/batteryinfo/BatteryInfoFragment.java
+@@ -19,6 +19,12 @@ package com.android.settings.deviceinfo.batteryinfo;
+ import android.app.settings.SettingsEnums;
+ import android.content.Context;
+ import android.os.Bundle;
++import android.view.View;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++import androidx.recyclerview.widget.RecyclerView;
++import androidx.recyclerview.widget.SimpleItemAnimator;
+ 
+ import com.android.settings.R;
+ import com.android.settings.dashboard.DashboardFragment;
+@@ -57,7 +63,18 @@ public class BatteryInfoFragment extends DashboardFragment {
+     public void onActivityCreated(Bundle savedInstanceState) {
+         super.onActivityCreated(savedInstanceState);
+         mFooterPreference.setVisible(
+-                getContext().getResources().getBoolean(R.bool.config_show_battery_cycle_count));
++                BatteryCycleCountPreferenceController.isCycleCountShown(getContext()));
++    }
++
++    @Override
++    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
++        super.onViewCreated(view, savedInstanceState);
++        // Voltage, temperature, current and charge change every second: show the new values
++        // without the change animation, which would fade the rows each time
++        final RecyclerView list = getListView();
++        if (list != null && list.getItemAnimator() instanceof SimpleItemAnimator) {
++            ((SimpleItemAnimator) list.getItemAnimator()).setSupportsChangeAnimations(false);
++        }
+     }
+ 
+     @Override
+diff --git a/src/com/android/settings/deviceinfo/batteryinfo/BatteryTemperaturePreferenceController.java b/src/com/android/settings/deviceinfo/batteryinfo/BatteryTemperaturePreferenceController.java
+index 8049f325114..974fdadd4cc 100644
+--- a/src/com/android/settings/deviceinfo/batteryinfo/BatteryTemperaturePreferenceController.java
++++ b/src/com/android/settings/deviceinfo/batteryinfo/BatteryTemperaturePreferenceController.java
+@@ -17,14 +17,12 @@
+ package com.android.settings.deviceinfo.batteryinfo;
+ 
+ import android.content.Context;
+-import android.content.Intent;
+ import android.icu.text.MeasureFormat;
+ import android.icu.util.Measure;
+ import android.icu.util.MeasureUnit;
+ import android.os.BatteryManager;
+ 
+ import com.android.settings.R;
+-import com.android.settings.core.BasePreferenceController;
+ import com.android.settingslib.fuelgauge.BatteryUtils;
+ 
+ import java.util.Locale;
+@@ -32,7 +30,7 @@ import java.util.Locale;
+ /**
+  * A controller that manages the information about battery temperature.
+  */
+-public class BatteryTemperaturePreferenceController extends BasePreferenceController {
++public class BatteryTemperaturePreferenceController extends LiveBatteryInfoPreferenceController {
+ 
+     public BatteryTemperaturePreferenceController(Context context, String preferenceKey) {
+         super(context, preferenceKey);
+@@ -45,9 +43,12 @@ public class BatteryTemperaturePreferenceController extends BasePreferenceContro
+ 
+     @Override
+     public CharSequence getSummary() {
+-        final Intent batteryIntent = BatteryUtils.getBatteryIntent(mContext);
+-        final int temperatureTenths =
+-                batteryIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
++        // temp is in tenths of a degree Celsius, like the broadcast
++        final long temperatureNow = readBatterySupply("temp");
++        final int temperatureTenths = temperatureNow > 0 && temperatureNow < 1000
++                ? (int) temperatureNow
++                : BatteryUtils.getBatteryIntent(mContext)
++                        .getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1);
+ 
+         if (temperatureTenths > 0) {
+             float temperature = temperatureTenths / 10f;
+diff --git a/src/com/android/settings/deviceinfo/batteryinfo/BatteryVoltagePreferenceController.java b/src/com/android/settings/deviceinfo/batteryinfo/BatteryVoltagePreferenceController.java
+index 0fc408f4ec2..33a5a4aa925 100644
+--- a/src/com/android/settings/deviceinfo/batteryinfo/BatteryVoltagePreferenceController.java
++++ b/src/com/android/settings/deviceinfo/batteryinfo/BatteryVoltagePreferenceController.java
+@@ -17,14 +17,12 @@
+ package com.android.settings.deviceinfo.batteryinfo;
+ 
+ import android.content.Context;
+-import android.content.Intent;
+ import android.icu.text.MeasureFormat;
+ import android.icu.util.Measure;
+ import android.icu.util.MeasureUnit;
+ import android.os.BatteryManager;
+ 
+ import com.android.settings.R;
+-import com.android.settings.core.BasePreferenceController;
+ import com.android.settingslib.fuelgauge.BatteryUtils;
+ 
+ import java.util.Locale;
+@@ -32,7 +30,7 @@ import java.util.Locale;
+ /**
+  * A controller that manages the information about battery voltage.
+  */
+-public class BatteryVoltagePreferenceController extends BasePreferenceController {
++public class BatteryVoltagePreferenceController extends LiveBatteryInfoPreferenceController {
+ 
+     public BatteryVoltagePreferenceController(Context context, String preferenceKey) {
+         super(context, preferenceKey);
+@@ -45,8 +43,13 @@ public class BatteryVoltagePreferenceController extends BasePreferenceController
+ 
+     @Override
+     public CharSequence getSummary() {
+-        final Intent batteryIntent = BatteryUtils.getBatteryIntent(mContext);
+-        final int voltageMillivolts = batteryIntent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
++        // The broadcast moves only by 1% steps at most every 20 s: prefer the fuel gauge
++        // (voltage_now in µV; small values are taken as mV for kernels that report those)
++        final long voltageNow = readBatterySupply("voltage_now");
++        final int voltageMillivolts = voltageNow > 100_000 ? (int) (voltageNow / 1000)
++                : voltageNow > 0 ? (int) voltageNow
++                : BatteryUtils.getBatteryIntent(mContext)
++                        .getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
+ 
+         if (voltageMillivolts > 0) {
+             float voltage = voltageMillivolts / 1_000f;
+diff --git a/src/com/android/settings/deviceinfo/batteryinfo/LiveBatteryInfoPreferenceController.java b/src/com/android/settings/deviceinfo/batteryinfo/LiveBatteryInfoPreferenceController.java
+new file mode 100644
+index 00000000000..bf36ecee520
+--- /dev/null
++++ b/src/com/android/settings/deviceinfo/batteryinfo/LiveBatteryInfoPreferenceController.java
+@@ -0,0 +1,103 @@
++/*
++ * Copyright (C) 2026 3Rr0rExE404
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.deviceinfo.batteryinfo;
++
++import android.content.Context;
++import android.os.FileUtils;
++import android.os.Handler;
++import android.os.Looper;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++import androidx.lifecycle.Lifecycle;
++import androidx.lifecycle.LifecycleEventObserver;
++import androidx.lifecycle.LifecycleOwner;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.core.BasePreferenceController;
++
++import java.io.File;
++import java.io.IOException;
++
++/**
++ * A battery information row whose value changes while the page is shown: its summary is
++ * refreshed once a second between onStart and onStop.
++ */
++public abstract class LiveBatteryInfoPreferenceController extends BasePreferenceController
++        implements LifecycleEventObserver {
++
++    private static final long REFRESH_MS = 1000;
++
++    static final String BATTERY_SUPPLY_PATH = "/sys/class/power_supply/battery/";
++
++    private final Handler mHandler = new Handler(Looper.getMainLooper());
++    private final Runnable mRefresh = this::refresh;
++    @Nullable private Preference mPreference;
++    private boolean mStarted;
++
++    public LiveBatteryInfoPreferenceController(Context context, String preferenceKey) {
++        super(context, preferenceKey);
++    }
++
++    @Override
++    public void displayPreference(PreferenceScreen screen) {
++        super.displayPreference(screen);
++        mPreference = screen.findPreference(getPreferenceKey());
++    }
++
++    @Override
++    public void onStateChanged(@NonNull LifecycleOwner lifecycleOwner,
++            @NonNull Lifecycle.Event event) {
++        switch (event) {
++            case ON_START:
++                mStarted = true;
++                refresh();
++                break;
++            case ON_STOP:
++                mStarted = false;
++                mHandler.removeCallbacks(mRefresh);
++                break;
++            default:
++                break;
++        }
++    }
++
++    private void refresh() {
++        mHandler.removeCallbacks(mRefresh);
++        if (!mStarted) {
++            return;
++        }
++        if (mPreference != null && isAvailable()) {
++            refreshSummary(mPreference);
++        }
++        mHandler.postDelayed(mRefresh, REFRESH_MS);
++    }
++
++    /**
++     * Reads a number from the battery power supply in sysfs, which is fresher than the battery
++     * broadcast; Long.MIN_VALUE when the vendor policy does not let Settings read it.
++     */
++    static long readBatterySupply(String name) {
++        try {
++            return Long.parseLong(
++                    FileUtils.readTextFile(new File(BATTERY_SUPPLY_PATH + name), 32, null).trim());
++        } catch (IOException | SecurityException | NumberFormatException e) {
++            return Long.MIN_VALUE;
++        }
++    }
++}
+diff --git a/src/com/android/settings/fuelgauge/BatteryHeaderTextPreference.java b/src/com/android/settings/fuelgauge/BatteryHeaderTextPreference.java
+index 2b23058353c..9534f2a917a 100644
+--- a/src/com/android/settings/fuelgauge/BatteryHeaderTextPreference.java
++++ b/src/com/android/settings/fuelgauge/BatteryHeaderTextPreference.java
+@@ -37,6 +37,8 @@ public class BatteryHeaderTextPreference extends Preference implements GroupSect
+ 
+     @Nullable private CharSequence mText;
+     @Nullable private CharSequence mContentDescription;
++    // The bound view, so a live text can change in place without the change animation
++    @Nullable private TextView mTextView;
+ 
+     public BatteryHeaderTextPreference(Context context, AttributeSet attrs) {
+         super(context, attrs);
+@@ -46,6 +48,7 @@ public class BatteryHeaderTextPreference extends Preference implements GroupSect
+     @Override
+     public void onBindViewHolder(PreferenceViewHolder view) {
+         final TextView textView = (TextView) view.findViewById(R.id.text);
++        mTextView = textView;
+         textView.setText(mText);
+         textView.setMovementMethod(LinkMovementMethod.getInstance());
+         if (!TextUtils.isEmpty(mContentDescription)) {
+@@ -58,6 +61,22 @@ public class BatteryHeaderTextPreference extends Preference implements GroupSect
+         notifyChanged();
+     }
+ 
++    /**
++     * Sets a text that changes often, like the live charging line: replaces the text of the
++     * shown view in place instead of rebinding it, which would fade it on every change.
++     */
++    void setTextInPlace(@Nullable CharSequence text) {
++        if (TextUtils.equals(mText, text)) {
++            return;
++        }
++        mText = text;
++        if (mTextView != null && mTextView.isAttachedToWindow()) {
++            mTextView.setText(text);
++        } else {
++            notifyChanged();
++        }
++    }
++
+     void setContentDescription(@Nullable CharSequence contentDescription) {
+         mContentDescription = contentDescription;
+         notifyChanged();
+diff --git a/src/com/android/settings/fuelgauge/BatteryHeaderTextPreferenceController.java b/src/com/android/settings/fuelgauge/BatteryHeaderTextPreferenceController.java
+index a10d9465146..2766f8639ec 100644
+--- a/src/com/android/settings/fuelgauge/BatteryHeaderTextPreferenceController.java
++++ b/src/com/android/settings/fuelgauge/BatteryHeaderTextPreferenceController.java
+@@ -19,12 +19,18 @@ package com.android.settings.fuelgauge;
+ import android.content.Context;
+ import android.os.BatteryManager;
+ import android.os.Flags;
++import android.os.Handler;
++import android.os.Looper;
+ import android.os.PowerManager;
++import android.text.TextUtils;
+ import android.util.Log;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ import androidx.annotation.VisibleForTesting;
++import androidx.lifecycle.Lifecycle;
++import androidx.lifecycle.LifecycleEventObserver;
++import androidx.lifecycle.LifecycleOwner;
+ import androidx.preference.PreferenceScreen;
+ 
+ import com.android.settings.R;
+@@ -33,12 +39,26 @@ import com.android.settings.core.PreferenceControllerMixin;
+ import com.android.settings.fuelgauge.batterytip.tips.BatteryTip;
+ import com.android.settings.overlay.FeatureFactory;
+ import com.android.settingslib.Utils;
++import com.android.settingslib.utils.ThreadUtils;
+ 
+ /** Controller that update the battery header view */
+ public class BatteryHeaderTextPreferenceController extends BasePreferenceController
+-        implements PreferenceControllerMixin, BatteryPreferenceController {
++        implements PreferenceControllerMixin, BatteryPreferenceController,
++        LifecycleEventObserver {
+     private static final String TAG = "BatteryHeaderTextPreferenceController";
+ 
++    // While charging, the live charging line of the lock screen replaces the status text; the
++    // charge counter and the current are read on every tick like there
++    private static final long LIVE_REFRESH_MS = 200;
++    private static final long LIVE_IDLE_REFRESH_MS = 1000;
++    private final Handler mHandler = new Handler(Looper.getMainLooper());
++    private final Runnable mLiveRefresh = this::refreshLiveLine;
++    private LiveChargingLine mLiveLine;
++    @Nullable private String mLiveText;
++    @Nullable private CharSequence mStockText;
++    private boolean mStarted;
++    private boolean mLiveReading;
++
+     private final PowerManager mPowerManager;
+     private final BatterySettingsFeatureProvider mBatterySettingsFeatureProvider;
+ 
+@@ -73,6 +93,68 @@ public class BatteryHeaderTextPreferenceController extends BasePreferenceControl
+         return AVAILABLE_UNSEARCHABLE;
+     }
+ 
++    @Override
++    public void onStateChanged(@NonNull LifecycleOwner lifecycleOwner,
++            @NonNull Lifecycle.Event event) {
++        switch (event) {
++            case ON_START:
++                mStarted = true;
++                refreshLiveLine();
++                break;
++            case ON_STOP:
++                mStarted = false;
++                mHandler.removeCallbacks(mLiveRefresh);
++                break;
++            default:
++                break;
++        }
++    }
++
++    private void refreshLiveLine() {
++        if (!mStarted || mLiveReading || mBatteryHeaderTextPreference == null
++                || !com.android.settings.Utils.isBatteryPresent(mContext)) {
++            return;
++        }
++        if (mLiveLine == null) {
++            mLiveLine = new LiveChargingLine(mContext);
++        }
++        mLiveReading = true;
++        final LiveChargingLine liveLine = mLiveLine;
++        ThreadUtils.postOnBackgroundThread(() -> {
++            final String text = liveLine.read();
++            ThreadUtils.postOnMainThread(() -> {
++                mLiveReading = false;
++                showLiveText(text);
++                mHandler.removeCallbacks(mLiveRefresh);
++                if (mStarted) {
++                    mHandler.postDelayed(mLiveRefresh,
++                            text != null ? LIVE_REFRESH_MS : LIVE_IDLE_REFRESH_MS);
++                }
++            });
++        });
++    }
++
++    private void showLiveText(@Nullable String text) {
++        if (TextUtils.equals(text, mLiveText) || mBatteryHeaderTextPreference == null) {
++            return;
++        }
++        final boolean wasLive = mLiveText != null;
++        mLiveText = text;
++        if (text != null) {
++            mBatteryHeaderTextPreference.setTextInPlace(text);
++        } else if (wasLive && mStockText != null) {
++            mBatteryHeaderTextPreference.setText(mStockText);
++        }
++    }
++
++    /** Shows the stock status text, unless the live charging line is shown. */
++    private void setHeaderText(CharSequence text) {
++        mStockText = text;
++        if (mBatteryHeaderTextPreference != null && mLiveText == null) {
++            mBatteryHeaderTextPreference.setText(text);
++        }
++    }
++
+     @NonNull
+     private CharSequence generateLabel(@NonNull BatteryInfo info) {
+         final CharSequence batteryStatusLabel =
+@@ -157,7 +239,7 @@ public class BatteryHeaderTextPreferenceController extends BasePreferenceControl
+     public void updateHeaderPreference(@NonNull BatteryInfo info) {
+         if (mBatteryHeaderTextPreference != null
+                 && !mBatteryStatusFeatureProvider.triggerBatteryStatusUpdate(this, info)) {
+-            mBatteryHeaderTextPreference.setText(generateLabel(info));
++            setHeaderText(generateLabel(info));
+         }
+     }
+ 
+@@ -169,7 +251,7 @@ public class BatteryHeaderTextPreferenceController extends BasePreferenceControl
+         }
+ 
+         final CharSequence summary = label != null ? label : generateLabel(info);
+-        mBatteryHeaderTextPreference.setText(summary);
++        setHeaderText(summary);
+         Log.d(TAG, "updateBatteryStatus: " + label + " summary: " + summary);
+     }
+ 
+diff --git a/src/com/android/settings/fuelgauge/LiveChargingLine.java b/src/com/android/settings/fuelgauge/LiveChargingLine.java
+new file mode 100644
+index 00000000000..67e3f3301ef
+--- /dev/null
++++ b/src/com/android/settings/fuelgauge/LiveChargingLine.java
+@@ -0,0 +1,173 @@
++/*
++ * Copyright (C) 2026 3Rr0rExE404
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.settings.fuelgauge;
++
++import android.content.Context;
++import android.content.Intent;
++import android.os.BatteryManager;
++import android.os.FileUtils;
++import android.os.SystemClock;
++import android.os.SystemProperties;
++import android.text.format.Formatter;
++
++import androidx.annotation.Nullable;
++
++import com.android.settingslib.fuelgauge.BatteryUtils;
++import com.android.settingslib.fuelgauge.ChargeCounterEstimator;
++
++import java.io.File;
++import java.io.IOException;
++import java.util.Locale;
++
++/**
++ * Builds the live charging line that the lock screen shows (SystemUI KeyguardIndicationController)
++ * for the battery page: "58.27% | USB_PD: 44.42W | ETA: 35 min". Call {@link #read} on a
++ * background thread; it returns null when the line should not show.
++ */
++final class LiveChargingLine {
++
++    /** The treble app switch, shared with the lock screen. */
++    static final String PROP_CHARGING_DETAILS = "persist.sys.phh.keyguard_charging_details";
++
++    // Xiaomi kernels report the charger type here (USB_PD, HVCHG, DCP, ...)
++    private static final String CHARGER_TYPE_PATH = "/sys/class/power_supply/usb/real_type";
++    // The battery broadcast holds a voltage that moves only by 1% steps at most every 20 s,
++    // so read the fuel gauge directly where the vendor policy lets Settings do it
++    static final String VOLTAGE_PATH = "/sys/class/power_supply/battery/voltage_now";
++
++    private static final long SLOW_REFRESH_MS = 1000;
++
++    private final Context mContext;
++    private final ChargeCounterEstimator mEstimator = new ChargeCounterEstimator();
++
++    // The slow values, read at most once a second
++    private long mSlowReadMs = -1;
++    private int mFullUah = -1;
++    private int mVoltageMv = -1;
++    private String mEta = "--";
++    private String mChargerType = "Wired";
++
++    LiveChargingLine(Context context) {
++        mContext = context.getApplicationContext();
++    }
++
++    static boolean isEnabled() {
++        return SystemProperties.getBoolean(PROP_CHARGING_DETAILS, true);
++    }
++
++    /** Returns the line while the battery charges and the switch is on, else null. */
++    @Nullable
++    synchronized String read() {
++        final Intent battery = BatteryUtils.getBatteryIntent(mContext);
++        if (battery == null || !isEnabled()) {
++            mSlowReadMs = -1;
++            return null;
++        }
++        final int plugged = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
++        final int status = battery.getIntExtra(BatteryManager.EXTRA_STATUS,
++                BatteryManager.BATTERY_STATUS_UNKNOWN);
++        // full, on hold by battery defender or not charging: keep the stock text
++        if (plugged == 0 || status != BatteryManager.BATTERY_STATUS_CHARGING) {
++            mSlowReadMs = -1;
++            mEstimator.reset();
++            return null;
++        }
++
++        final long now = SystemClock.elapsedRealtime();
++        final BatteryManager batteryManager = mContext.getSystemService(BatteryManager.class);
++        if (mSlowReadMs < 0 || now - mSlowReadMs >= SLOW_REFRESH_MS) {
++            readSlow(battery, plugged, batteryManager);
++            mSlowReadMs = now;
++        }
++
++        long chargeUah = batteryManager != null ? batteryManager.getLongProperty(
++                BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) : Long.MIN_VALUE;
++        if (chargeUah == Long.MIN_VALUE || chargeUah <= 0) {
++            chargeUah = battery.getIntExtra(BatteryManager.EXTRA_CHARGE_COUNTER, -1);
++        }
++        final long currentUa = batteryManager != null ? batteryManager.getLongProperty(
++                BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) : Long.MIN_VALUE;
++        if (chargeUah > 0) {
++            chargeUah = mEstimator.estimate(chargeUah, currentUa, now);
++        }
++
++        final String percent = chargeUah > 0 && mFullUah > 0
++                ? String.format(Locale.US, "%.2f%%",
++                        Math.min(100.0, chargeUah * 100.0 / mFullUah))
++                : com.android.settingslib.Utils.getBatteryLevel(battery) + "%";
++        final String power = currentUa != Long.MIN_VALUE && mVoltageMv > 0
++                ? String.format(Locale.US, "%.2fW",
++                        Math.abs(currentUa) * (double) mVoltageMv / 1_000_000_000.0)
++                : "?";
++        return percent + " | " + mChargerType + ": " + power + " | ETA: " + mEta;
++    }
++
++    private void readSlow(Intent battery, int plugged, @Nullable BatteryManager batteryManager) {
++        mFullUah = battery.getIntExtra(BatteryManager.EXTRA_MAXIMUM_CAPACITY, -1);
++        final int voltageMv = readVoltageMv();
++        mVoltageMv = voltageMv > 0 ? voltageMv : battery.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
++        final long timeMs = batteryManager != null
++                ? batteryManager.computeChargeTimeRemaining() : -1;
++        mEta = timeMs > 0
++                ? Formatter.formatShortElapsedTimeRoundingUpToMinutes(mContext, timeMs) : "--";
++        mChargerType = chargerType(plugged);
++    }
++
++    /** The battery voltage from the fuel gauge in mV, or -1 when it cannot be read. */
++    static int readVoltageMv() {
++        // voltage_now is in µV; take small values as mV for kernels that report those
++        final long voltage = readLong(VOLTAGE_PATH);
++        return voltage > 100_000 ? (int) (voltage / 1000) : voltage > 0 ? (int) voltage : -1;
++    }
++
++    private static String chargerType(int plugged) {
++        final String type = readText(CHARGER_TYPE_PATH);
++        if (type != null && !type.isEmpty() && !"Unknown".equalsIgnoreCase(type)) {
++            return type;
++        }
++        switch (plugged) {
++            case BatteryManager.BATTERY_PLUGGED_WIRELESS:
++                return "Wireless";
++            case BatteryManager.BATTERY_PLUGGED_DOCK:
++                return "Dock";
++            default:
++                return "Wired";
++        }
++    }
++
++    @Nullable
++    static String readText(String path) {
++        try {
++            return FileUtils.readTextFile(new File(path), 32, null).trim();
++        } catch (IOException | SecurityException e) {
++            // not there or not readable under this vendor's policy
++            return null;
++        }
++    }
++
++    static long readLong(String path) {
++        final String text = readText(path);
++        if (text == null) {
++            return Long.MIN_VALUE;
++        }
++        try {
++            return Long.parseLong(text);
++        } catch (NumberFormatException e) {
++            return Long.MIN_VALUE;
++        }
++    }
++}
+-- 
+2.47.3
+

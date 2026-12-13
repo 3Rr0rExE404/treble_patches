@@ -1,0 +1,34 @@
+From dfabf4de097070b56d4cf0859fd57eeb2978e7a8 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 23:18:16 +0100
+Subject: [PATCH] treble_app: the live charging details switch covers Settings
+ too
+
+Settings > Battery now shows the same live charging line as the lock
+screen in place of its charging status, under the same
+persist.sys.phh.keyguard_charging_details switch. Rename the switch to
+"Live charging details" and say where the details show.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/src/main/res/xml/pref_misc.xml | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/app/src/main/res/xml/pref_misc.xml b/app/src/main/res/xml/pref_misc.xml
+index dfc6835..7c53ff0 100644
+--- a/app/src/main/res/xml/pref_misc.xml
++++ b/app/src/main/res/xml/pref_misc.xml
+@@ -108,8 +108,8 @@
+         <SwitchPreference
+             android:defaultValue="true"
+             android:key="key_misc_keyguard_charging_details"
+-            android:title="Live charging details on the lock screen"
+-            android:summary="While charging, show the exact battery level, charger type, charging power and time to full, updated live" />
++            android:title="Live charging details"
++            android:summary="While charging, show the exact battery level, charger type, charging power and time to full on the lock screen and in Settings &gt; Battery, updated live" />
+         <SwitchPreference
+             android:defaultValue="true"
+             android:key="key_misc_keyguard_charging_pin"
+-- 
+2.47.3
+
