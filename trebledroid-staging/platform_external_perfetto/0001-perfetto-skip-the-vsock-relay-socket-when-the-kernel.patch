@@ -1,0 +1,60 @@
+From 0ca257a6e3939f1f6372edfe55c52123d180e48e Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 19:45:50 +0100
+Subject: [PATCH] perfetto: skip the vsock relay socket when the kernel has no
+ AF_VSOCK
+
+The AVF product config (packages/modules/Virtualization) sets
+traced.relay_producer_port=vsock://-1:2010 on every device. Legacy
+vendor kernels (4.x) may have no AF_VSOCK, so creating that endpoint
+fails with EAFNOSUPPORT, traced exits with "Failed to start the traced
+service" and init restarts it forever. Seen on the Galaxy S10+ (kernel
+4.14).
+
+Probe AF_VSOCK first and leave the relay endpoint out when the kernel
+does not support it. The regular producer and consumer sockets keep
+working.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I3a3cb7ee4672585102390ceb22e8e9274489e824
+---
+ src/traced/service/service.cc | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/src/traced/service/service.cc b/src/traced/service/service.cc
+index 5ebdf750c3..d3cfd25759 100644
+--- a/src/traced/service/service.cc
++++ b/src/traced/service/service.cc
+@@ -35,6 +35,8 @@
+ #include "src/traced/service/builtin_producer.h"
+ 
+ #if PERFETTO_BUILDFLAG(PERFETTO_OS_ANDROID)
++#include <errno.h>
++#include <sys/socket.h>
+ #include <sys/system_properties.h>
+ #endif
+ 
+@@ -157,6 +159,20 @@ int PERFETTO_EXPORT_ENTRYPOINT ServiceMain(int argc, char** argv) {
+   std::string relay_producer_socket;
+ #if PERFETTO_BUILDFLAG(PERFETTO_OS_ANDROID)
+   relay_producer_socket = base::GetAndroidProp("traced.relay_producer_port");
++  // The AVF product config sets a vsock relay port unconditionally, but
++  // legacy vendor kernels (4.x) may have no AF_VSOCK at all. Binding it would
++  // then fail and take the whole service down, so leave it out instead.
++  if (!relay_producer_socket.empty() &&
++      base::GetSockFamily(relay_producer_socket.c_str()) ==
++          base::SockFamily::kVsock) {
++    base::ScopedFile vsock_probe(
++        socket(AF_VSOCK, SOCK_STREAM | SOCK_CLOEXEC, 0));
++    if (!vsock_probe) {
++      PERFETTO_ILOG("AF_VSOCK unavailable (errno %d), not listening on %s",
++                    errno, relay_producer_socket.c_str());
++      relay_producer_socket.clear();
++    }
++  }
+   // If a guest producer port is defined, then the relay endpoint should be
+   // enabled regardless. This is used in cases where perf data is passed
+   // from guest machines or the hypervisor to Android.
+-- 
+2.47.3
+

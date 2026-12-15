@@ -1,0 +1,50 @@
+From ceef314c61bb72d04e7e2f2406124226e4d2def4 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 19:45:50 +0100
+Subject: [PATCH] virt: let com.android.virt follow the product APEX payload
+ type
+
+Android 17 forced the com.android.virt payload to erofs
+("TerminalApp: Re-landing cidata.iso"), which saves about 1 MB. It was
+the only APEX that did not follow PRODUCT_DEFAULT_APEX_PAYLOAD_TYPE.
+Legacy vendor kernels (4.x) have no EROFS, so apexd cannot mount it.
+On the Galaxy S10+ (Exynos 9820, kernel 4.14) com.android.virt was then
+missing from the active APEXes, framework-virtualization.jar dropped off
+BOOTCLASSPATH and zygote64 died every 5 s while preloading
+android.app.SystemServiceRegistry, which calls
+VirtualizationFrameworkInitializer unconditionally:
+"NoClassDefFoundError: Class not found using the boot class loader".
+
+Drop the forced payload type and its erofs options, so the APEX uses
+the product default like every other one: ext4 on the ext4 GSI targets,
+erofs where the product asks for erofs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: Icfc22178d57703f36a481cbf9358c988fed2ea95
+---
+ build/apex/Android.bp | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/build/apex/Android.bp b/build/apex/Android.bp
+index f24eb8000..b5bf0deb9 100644
+--- a/build/apex/Android.bp
++++ b/build/apex/Android.bp
+@@ -201,10 +201,11 @@ apex_defaults {
+         default: unset,
+     }),
+ 
+-    payload_fs_type: "erofs",
+-    erofs: {
+-        pcluster_size: 32768,
+-    },
++    // No payload_fs_type here: follow PRODUCT_DEFAULT_APEX_PAYLOAD_TYPE like
++    // every other APEX. A forced erofs payload cannot be mounted on legacy
++    // vendor kernels (4.x) without EROFS, framework-virtualization then drops
++    // off BOOTCLASSPATH and zygote dies in SystemServiceRegistry with
++    // NoClassDefFoundError.
+ }
+ 
+ apex_defaults {
+-- 
+2.47.3
+

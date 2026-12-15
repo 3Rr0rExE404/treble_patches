@@ -1,0 +1,80 @@
+From 7f0ca00214dd39640044b3768485352ca4a3e738 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 19:55:20 +0100
+Subject: [PATCH] lineage: build APEX payloads in the filesystem of the system
+ image
+
+The NE targets build an erofs system image, the N4 targets an ext4 one
+for older vendors and kernels. APEX payloads did not follow that: all
+of them were ext4 except com.android.virt, which Android 17 forced to
+erofs and which then could not be mounted on a 4.14 kernel without
+EROFS (Galaxy S10+, zygote64 loop).
+
+Set PRODUCT_DEFAULT_APEX_PAYLOAD_TYPE per target: erofs with the same
+lz4hc,9 compressor as the system image on NE, ext4 on N4. Together with
+the staging Virtualization patch every APEX built from source now uses
+the filesystem of its image. Prebuilt APEXes (the CTS shim, ext4, and
+GApps' com.google.android.gmssystem.prodvic, erofs) keep what they were
+built with.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ lineage_arm64_bgN4.mk | 2 ++
+ lineage_arm64_bgNE.mk | 3 +++
+ lineage_arm64_bvN4.mk | 2 ++
+ lineage_arm64_bvNE.mk | 3 +++
+ 4 files changed, 10 insertions(+)
+
+diff --git a/lineage_arm64_bgN4.mk b/lineage_arm64_bgN4.mk
+index 8bc5f9c..b45068b 100644
+--- a/lineage_arm64_bgN4.mk
++++ b/lineage_arm64_bgN4.mk
+@@ -17,6 +17,8 @@ LINEAGE_BUILD := GSI
+ 
+ #EXT4
+ LINEAGE_EXTRAVERSION := -EXT4
++# APEX payloads in the same filesystem as the system image
++PRODUCT_DEFAULT_APEX_PAYLOAD_TYPE := ext4
+ PRODUCT_EXTRA_VNDK_VERSIONS += 28 29
+ $(call inherit-product, device/phh/treble/vndk-compat/vndk-compat.mk)
+ TARGET_PRODUCT_PROP += device/phh/treble/product.prop
+diff --git a/lineage_arm64_bgNE.mk b/lineage_arm64_bgNE.mk
+index ad9d154..4232f69 100644
+--- a/lineage_arm64_bgNE.mk
++++ b/lineage_arm64_bgNE.mk
+@@ -19,4 +19,7 @@ LINEAGE_BUILD := GSI
+ LINEAGE_EXTRAVERSION := -EROFS
+ GSI_FILE_SYSTEM_TYPE := erofs
+ BOARD_EROFS_COMPRESSOR := lz4hc,9
++# APEX payloads in the same filesystem as the system image
++PRODUCT_DEFAULT_APEX_PAYLOAD_TYPE := erofs
++PRODUCT_DEFAULT_APEX_PAYLOAD_EROFS_COMPRESSOR := lz4hc,9
+ TARGET_PRODUCT_PROP += device/phh/treble/product.prop
+diff --git a/lineage_arm64_bvN4.mk b/lineage_arm64_bvN4.mk
+index f258789..e12c31c 100644
+--- a/lineage_arm64_bvN4.mk
++++ b/lineage_arm64_bvN4.mk
+@@ -18,6 +18,8 @@ LINEAGE_BUILD := GSI
+ 
+ #EXT4
+ LINEAGE_EXTRAVERSION := -EXT4
++# APEX payloads in the same filesystem as the system image
++PRODUCT_DEFAULT_APEX_PAYLOAD_TYPE := ext4
+ PRODUCT_EXTRA_VNDK_VERSIONS += 28 29
+ $(call inherit-product, device/phh/treble/vndk-compat/vndk-compat.mk)
+ TARGET_PRODUCT_PROP += device/phh/treble/product.prop
+diff --git a/lineage_arm64_bvNE.mk b/lineage_arm64_bvNE.mk
+index 99adaa0..5b5b404 100644
+--- a/lineage_arm64_bvNE.mk
++++ b/lineage_arm64_bvNE.mk
+@@ -20,4 +20,7 @@ LINEAGE_BUILD := GSI
+ LINEAGE_EXTRAVERSION := -EROFS
+ GSI_FILE_SYSTEM_TYPE := erofs
+ BOARD_EROFS_COMPRESSOR := lz4hc,9
++# APEX payloads in the same filesystem as the system image
++PRODUCT_DEFAULT_APEX_PAYLOAD_TYPE := erofs
++PRODUCT_DEFAULT_APEX_PAYLOAD_EROFS_COMPRESSOR := lz4hc,9
+ TARGET_PRODUCT_PROP += device/phh/treble/product.prop
+-- 
+2.47.3
+
