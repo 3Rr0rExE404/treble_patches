@@ -1,0 +1,59 @@
+From 504cf65b01aa355d62d28d4ac149c6fbfc3984ec Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 04:22:03 +0100
+Subject: [PATCH] ueventd: read the legacy vendor and odm ueventd.rc files
+ again
+
+Upstream stopped reading /vendor/ueventd.rc, /odm/ueventd.rc and
+/ueventd.<ro.hardware>.rc ("Clean unused legacy_path from ueventd"),
+which it had kept for devices with ro.product.first_api_level below
+Android T. Vendors from that time still keep their device node rules
+there, and a GSI runs on them: on the Galaxy S10+ (Exynos 9820, Android
+12 vendor) /dev/tzdev then kept root-only permissions, Tzdaemon failed
+with "Can't open /dev/tzdev: Permission denied" every 5 s, and without
+the TEE neither keymaster nor vold came up, so the boot hung on the
+Samsung logo.
+
+Read the legacy files again after /system/etc/ueventd.rc, in the old
+order, whenever they exist. Do not depend on
+ro.product.first_api_level, which a GSI cannot rely on.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I565b956082ed03e489d0bc0784a4facf6c434c19
+---
+ init/ueventd.cpp | 19 ++++++++++++++++++-
+ 1 file changed, 18 insertions(+), 1 deletion(-)
+
+diff --git a/init/ueventd.cpp b/init/ueventd.cpp
+index 28419d989..635dcc237 100644
+--- a/init/ueventd.cpp
++++ b/init/ueventd.cpp
+@@ -129,7 +129,24 @@ static UeventdConfiguration GetConfiguration() {
+         return ParseConfig({"/system/etc/ueventd.rc", "/vendor/etc/ueventd.rc"});
+     }
+ 
+-    return ParseConfig({"/system/etc/ueventd.rc"});
++    std::vector<std::string> configs{"/system/etc/ueventd.rc"};
++
++    // Vendors from before Android T may keep their ueventd configuration in the legacy
++    // locations, which are no longer read upstream. A GSI runs on such vendors, and without
++    // their rules the device nodes keep the default root-only permissions: on the Galaxy S10
++    // /dev/tzdev stays closed to the TEE daemon, so keymaster and then vold never come up.
++    // Read the legacy files whenever they exist, whatever ro.product.first_api_level says.
++    const std::string hardware = android::base::GetProperty("ro.hardware", "");
++    for (const std::string& legacy_path :
++         {std::string("/vendor/ueventd.rc"), std::string("/odm/ueventd.rc"),
++          "/ueventd." + hardware + ".rc"}) {
++        if (access(legacy_path.c_str(), F_OK) == 0) {
++            LOG(INFO) << "Parsing legacy ueventd configuration file " << legacy_path;
++            configs.push_back(legacy_path);
++        }
++    }
++
++    return ParseConfig(configs);
+ }
+ 
+ void main_loop(const UeventListener& uevent_listener,
+-- 
+2.47.3
+
