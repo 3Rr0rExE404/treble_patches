@@ -1,0 +1,62 @@
+From f7b777d7253b22de9e602c6b77051542d73f0e76 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 23:41:22 +0100
+Subject: [PATCH] power: keep sending the interactive mode to the vendor HAL
+
+setPowerMode() stops calling the power HAL for a mode once the HAL
+reports it as unsupported. On Samsung devices with an AIDL power HAL
+(Galaxy S10+ on its Android 12 vendor) INTERACTIVE is unsupported, so
+it was dropped after the first call at boot ("power mode 7 not
+supported by HAL, suppressing future calls"). libpowermanager also
+forwards INTERACTIVE to Samsung's miscpower HAL, which writes the touch
+input "enabled" node on every screen on/off; with the calls gone it
+wrote 1 once at boot and never again. The stock kernel's touch driver
+only starts the controller from that node, so the screen did not react
+to touch at all.
+
+Never skip INTERACTIVE, neither from the runtime cache nor from
+persist.sys.phh.blocked_power_modes: it changes only with the screen,
+and PowerManagerService already sends it only on transitions.
+
+Change-Id: I1cf8f829307eabdca3d0b2f7c09568928993c8c1
+---
+ ...om_android_server_power_PowerManagerService.cpp | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/services/core/jni/com_android_server_power_PowerManagerService.cpp b/services/core/jni/com_android_server_power_PowerManagerService.cpp
+index 3341bfe5ec2b..d7574fc4358b 100644
+--- a/services/core/jni/com_android_server_power_PowerManagerService.cpp
++++ b/services/core/jni/com_android_server_power_PowerManagerService.cpp
+@@ -115,9 +115,15 @@ static bool setPowerMode(Mode mode, bool enabled) {
+     // skip modes that the vendor HAL doesn't support.
+     // two-layer cache: persist property (for buggy AIDL HALs that lie about
+     // isModeSupported), and runtime detection via isUnsupported().
++    // INTERACTIVE is never skipped: it only changes with the screen, and on
++    // Samsung devices libpowermanager also forwards it to the miscpower HAL,
++    // which switches touch input on and off. Skipping it after the first
++    // call leaves the touch controller in whatever state it had at boot.
+     static std::unordered_set<Mode> sUnsupportedModes;
+     int modeInt = static_cast<int>(mode);
+-    if (getBlockedPowerModes().count(modeInt) || sUnsupportedModes.count(mode)) {
++    const bool suppressible = mode != Mode::INTERACTIVE;
++    if (suppressible &&
++        (getBlockedPowerModes().count(modeInt) || sUnsupportedModes.count(mode))) {
+         return true;
+     }
+     // deduplicate redundant state transitions.
+@@ -136,8 +142,10 @@ static bool setPowerMode(Mode mode, bool enabled) {
+               enabled ? "true" : "false", enabled ? "on" : "off");
+     }
+     if (result.isUnsupported()) {
+-        ALOGI("power mode %d not supported by HAL, suppressing future calls", modeInt);
+-        sUnsupportedModes.insert(mode);
++        if (suppressible) {
++            ALOGI("power mode %d not supported by HAL, suppressing future calls", modeInt);
++            sUnsupportedModes.insert(mode);
++        }
+         return true;
+     }
+     if (result.isOk()) {
+-- 
+2.47.3
+

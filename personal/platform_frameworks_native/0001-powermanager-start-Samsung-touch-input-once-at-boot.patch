@@ -1,0 +1,61 @@
+From 952deae4326aad566e8f457f25115b7e37116df6 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 23:41:22 +0100
+Subject: [PATCH] powermanager: start Samsung touch input once at boot
+
+The miscpower HAL switches touch input by writing the input "enabled"
+node: 0 on screen off, 1 on screen on. The first INTERACTIVE call
+comes at boot while the node is already 1, so the write changes nothing
+and the input core does not call the driver's open handler. On a stock
+Samsung kernel (Galaxy S10+, sec_ts) that open handler is what starts
+the touch controller after boot; the probe skips it while its
+calibration work is still running ("sec_ts_input_open not finished
+info work"). The panel then stayed silent until the screen had been
+turned off and on.
+
+Send interactive=false right before the first interactive=true, so the
+node goes 0 -> 1 and the controller is started the same way as after a
+screen off/on. Both calls are oneway to the same HAL object and arrive
+in order. Devices without the miscpower HAL are not affected.
+
+Change-Id: I2c08b2eaa24f2faf2eb548572527cd1b640b08db
+---
+ include/powermanager/PowerHalWrapper.h    | 1 +
+ services/powermanager/PowerHalWrapper.cpp | 9 +++++++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/include/powermanager/PowerHalWrapper.h b/include/powermanager/PowerHalWrapper.h
+index e7b12d922f..7af6274ef1 100644
+--- a/include/powermanager/PowerHalWrapper.h
++++ b/include/powermanager/PowerHalWrapper.h
+@@ -185,6 +185,7 @@ private:
+     std::mutex mModeMutex;
+     std::shared_ptr<hal::IPower> mHandle;
+     sp<vendor::samsung::hardware::miscpower::V2_0::ISehMiscPower> mHandleSeh;
++    bool mSehInteractiveSent GUARDED_BY(mModeMutex) = false;
+     std::array<HalSupport,
+                static_cast<int32_t>(
+                        *(ndk::enum_range<hal::Boost>().end() - 1)) +
+diff --git a/services/powermanager/PowerHalWrapper.cpp b/services/powermanager/PowerHalWrapper.cpp
+index 7973386d4a..e7072cdb0f 100644
+--- a/services/powermanager/PowerHalWrapper.cpp
++++ b/services/powermanager/PowerHalWrapper.cpp
+@@ -239,6 +239,15 @@ HalResult<void> AidlHalWrapper::setMode(Aidl::Mode mode, bool enabled) {
+     size_t idx = static_cast<size_t>(mode);
+ 
+     if (mHandleSeh != nullptr && mode == Aidl::Mode::INTERACTIVE) {
++        if (enabled && !mSehInteractiveSent) {
++            // The first call comes at boot, when touch input is already
++            // enabled, so the HAL's write of 1 to the input "enabled" node
++            // changes nothing and a stock Samsung kernel never runs the touch
++            // driver's open path. Cycle it once so the controller is started
++            // the same way as after a screen off/on.
++            mHandleSeh->setInteractiveAsync(false, false);
++        }
++        mSehInteractiveSent = true;
+         mHandleSeh->setInteractiveAsync(enabled, false);
+     }
+ 
+-- 
+2.47.3
+
