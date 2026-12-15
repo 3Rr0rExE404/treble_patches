@@ -1,0 +1,62 @@
+From a61c31a2588394dd77d6122820a52367d2b060da Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 20:29:12 +0100
+Subject: [PATCH] sepolicy: label /dev/.secure_storage for the Samsung secure
+ storage daemon
+
+The vendor secure_storage_daemon (hal_secure_storage_daemon_default)
+keeps its runtime state in /dev/.secure_storage, which the vendor init
+creates on post-fs-data. Stock labels it secure_storage_device through
+Samsung's platform policy, and the vendor policy only grants the daemon
+access through secure_storage_device_<ver>. A GSI carries neither the
+label nor that mapping, so the directory stays "device", the daemon
+exits on EACCES and init restarts it forever. Seen on the Galaxy S10+
+(Android 12 vendor):
+
+  avc: denied { write } for name=".secure_storage" dev="tmpfs"
+  scontext=u:r:hal_secure_storage_daemon_default:s0
+  tcontext=u:object_r:device:s0 tclass=dir
+
+Label the directory secure_storage_device (the vendor's
+plat_pub_versioned.cil declares the type as well, which the on-device
+compile accepts like the other re-declared vendor types here) and give
+the daemon the directory and file access the vendor grants it on stock.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sepolicy/file_contexts |  1 +
+ sepolicy/samsung.te    | 12 ++++++++++++
+ 2 files changed, 13 insertions(+)
+
+diff --git a/sepolicy/file_contexts b/sepolicy/file_contexts
+index 23a91c0..8a7d327 100644
+--- a/sepolicy/file_contexts
++++ b/sepolicy/file_contexts
+@@ -21,3 +21,4 @@
+ 
+ /dev/smcinvoke u:object_r:smcinvoke_device:s0
+ /system/bin/hw/android\.hardware\.bluetooth\.audio-service-system u:object_r:hal_audio_sysbta_exec:s0
++/dev/\.secure_storage(/.*)? u:object_r:secure_storage_device:s0
+diff --git a/sepolicy/samsung.te b/sepolicy/samsung.te
+index 8b3b8fd..9196e95 100644
+--- a/sepolicy/samsung.te
++++ b/sepolicy/samsung.te
+@@ -56,3 +56,15 @@ get_prop(cameraserver, phh_samsung_camera_prop);
+ # scsc libbt-vendor sets the unlabeled vendor.bluetooth_fw_ver after every vendor op
+ type hal_bluetooth_default, domain;
+ allow hal_bluetooth_default vendor_default_prop:property_service set;
++
++# The vendor secure_storage_daemon keeps its runtime state in
++# /dev/.secure_storage, which the vendor init creates. Stock labels it
++# secure_storage_device through Samsung's platform policy, which a GSI does
++# not carry: the directory stays "device", the daemon exits on EACCES and
++# init restarts it forever. Declare the type here (the vendor's
++# plat_pub_versioned.cil declares it as well) and give the daemon what the
++# vendor policy grants it on stock.
++type secure_storage_device, dev_type;
++type hal_secure_storage_daemon_default, domain;
++allow hal_secure_storage_daemon_default secure_storage_device:dir create_dir_perms;
++allow hal_secure_storage_daemon_default secure_storage_device:file create_file_perms;
+-- 
+2.47.3
+
