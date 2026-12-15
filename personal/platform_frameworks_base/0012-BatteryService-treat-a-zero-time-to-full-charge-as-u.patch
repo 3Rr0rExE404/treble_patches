@@ -1,0 +1,41 @@
+From eecbc27abaac3cc94b8f14292288351678c27abe Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 00:44:03 +0100
+Subject: [PATCH] BatteryService: treat a zero time to full charge as unknown
+
+The battery-manager driver of the POCO X7 Pro, which fb 0004 already
+reads in milliseconds, also reports POWER_SUPPLY_PROP_TIME_TO_FULL_NOW
+as 0 for a whole charge (55% at 5 A). BatteryStats uses any value from
+the HAL that is not negative, so computeChargeTimeRemaining() returned
+0 ("Estimated charge time remaining: 0" while it had charge steps of
+15-46 s per percent), and the lock screen, the Settings battery page
+and the stock charging text all showed no time to full.
+
+Report 0 while the battery is below 100% as unsupported, so that
+BatteryStats estimates the time from the charge steps, as it does on
+devices without the property. A full battery still reports 0.
+
+Change-Id: Ib7cd711deb457d78671c6f791011c299d32e179b
+---
+ services/core/java/com/android/server/BatteryService.java | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/services/core/java/com/android/server/BatteryService.java b/services/core/java/com/android/server/BatteryService.java
+index 5b47f6c09c17..9b360f461cc5 100644
+--- a/services/core/java/com/android/server/BatteryService.java
++++ b/services/core/java/com/android/server/BatteryService.java
+@@ -822,6 +822,11 @@ public final class BatteryService extends SystemService {
+      */
+     private long chargeTimeToFullSecondsLocked() {
+         final long reported = mHealthInfo.batteryChargeTimeToFullNowSeconds;
++        if (reported == 0 && mHealthInfo.batteryLevel < 100) {
++            // The same driver also reports 0 for a whole charge. BatteryStats would take that
++            // as "full now" and never estimate from the charge steps, so the time stayed unknown.
++            return HealthInfo.BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED;
++        }
+         if (reported <= 0) {
+             return reported;
+         }
+-- 
+2.47.3
+
