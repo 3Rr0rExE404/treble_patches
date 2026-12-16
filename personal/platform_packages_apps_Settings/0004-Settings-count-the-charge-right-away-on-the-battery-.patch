@@ -1,0 +1,34 @@
+From 74b9e737bdf5e2b983ed5ac1447634a8d5f9afaa Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 01:04:38 +0100
+Subject: [PATCH] Settings: count the charge right away on the battery page
+
+The live charging line of the battery page uses the same
+ChargeCounterEstimator as the lock screen. LiveChargingLine.read()
+builds the line only while the battery status is charging, so pass
+charging=true: the level moves from the first reading on instead of
+standing still until the fuel gauge first moves its charge counter
+(30 s after plug-in on the POCO X7 Pro).
+
+Change-Id: I5484153e645beef71b649961b0ee287ddda007ed
+---
+ src/com/android/settings/fuelgauge/LiveChargingLine.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/settings/fuelgauge/LiveChargingLine.java b/src/com/android/settings/fuelgauge/LiveChargingLine.java
+index 67e3f3301ef..d38d6572a7e 100644
+--- a/src/com/android/settings/fuelgauge/LiveChargingLine.java
++++ b/src/com/android/settings/fuelgauge/LiveChargingLine.java
+@@ -102,7 +102,8 @@ final class LiveChargingLine {
+         final long currentUa = batteryManager != null ? batteryManager.getLongProperty(
+                 BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) : Long.MIN_VALUE;
+         if (chargeUah > 0) {
+-            chargeUah = mEstimator.estimate(chargeUah, currentUa, now);
++            // read() only gets here while the battery status is charging
++            chargeUah = mEstimator.estimate(chargeUah, currentUa, now, true);
+         }
+ 
+         final String percent = chargeUah > 0 && mFullUah > 0
+-- 
+2.47.3
+
