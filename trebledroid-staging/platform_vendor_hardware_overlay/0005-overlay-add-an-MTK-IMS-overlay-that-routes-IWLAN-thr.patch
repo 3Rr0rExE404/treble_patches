@@ -1,0 +1,84 @@
+From 2652e339b314bc8695c5280902d7019a75339bdf Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 23:39:30 +0100
+Subject: [PATCH] overlay: add an MTK IMS overlay that routes IWLAN through the
+ RIL
+
+MediaTek modems run ePDG and IMS themselves, fed with the Wi-Fi state by
+the WFO part of the MTK IMS APK. Point the WLAN data service at
+IwlanRilDataService in com.android.phone, so IWLAN setup and handover reach
+the modem like on stock, and Google Iwlan stops building its own IKE tunnel
+next to the modem's session.
+
+Both data services now live in com.android.phone, so the cellular one is
+named explicitly. The overlay is mutable and off by default; the treble app
+turns it on together with the MTK IMS telephony overlay.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ MTK-IMS-IWLAN/Android.mk            | 8 ++++++++
+ MTK-IMS-IWLAN/AndroidManifest.xml   | 8 ++++++++
+ MTK-IMS-IWLAN/res/values/config.xml | 8 ++++++++
+ overlay.mk                          | 1 +
+ 4 files changed, 25 insertions(+)
+ create mode 100644 MTK-IMS-IWLAN/Android.mk
+ create mode 100644 MTK-IMS-IWLAN/AndroidManifest.xml
+ create mode 100644 MTK-IMS-IWLAN/res/values/config.xml
+
+diff --git a/MTK-IMS-IWLAN/Android.mk b/MTK-IMS-IWLAN/Android.mk
+new file mode 100644
+index 0000000..ee4df7a
+--- /dev/null
++++ b/MTK-IMS-IWLAN/Android.mk
+@@ -0,0 +1,8 @@
++LOCAL_PATH := $(call my-dir)
++include $(CLEAR_VARS)
++LOCAL_MODULE_TAGS := optional
++LOCAL_PACKAGE_NAME := treble-overlay-mtk-ims-iwlan
++LOCAL_MODULE_PATH := $(TARGET_OUT_PRODUCT)/overlay
++LOCAL_IS_RUNTIME_RESOURCE_OVERLAY := true
++LOCAL_PRIVATE_PLATFORM_APIS := true
++include $(BUILD_PACKAGE)
+diff --git a/MTK-IMS-IWLAN/AndroidManifest.xml b/MTK-IMS-IWLAN/AndroidManifest.xml
+new file mode 100644
+index 0000000..97d2a6a
+--- /dev/null
++++ b/MTK-IMS-IWLAN/AndroidManifest.xml
+@@ -0,0 +1,8 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++        package="me.phh.treble.overlay.mtkims_iwlan"
++        android:versionCode="1"
++        android:versionName="1.0">
++        <overlay android:targetPackage="android"
++		android:priority="79"
++		/>
++</manifest>
+diff --git a/MTK-IMS-IWLAN/res/values/config.xml b/MTK-IMS-IWLAN/res/values/config.xml
+new file mode 100644
+index 0000000..9f909f1
+--- /dev/null
++++ b/MTK-IMS-IWLAN/res/values/config.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++	<!-- The MediaTek modem runs ePDG itself: IWLAN setup and handover go to the RIL, not to Google Iwlan -->
++	<string name="config_wlan_data_service_package">com.android.phone</string>
++	<string name="config_wlan_data_service_class">com.android.internal.telephony.data.IwlanRilDataService</string>
++	<!-- Both data services now live in com.android.phone, so name the cellular one explicitly -->
++	<string name="config_wwan_data_service_class">com.android.internal.telephony.data.CellularDataService</string>
++</resources>
+diff --git a/overlay.mk b/overlay.mk
+index 4853ce2..c019344 100644
+--- a/overlay.mk
++++ b/overlay.mk
+@@ -139,6 +139,7 @@ PRODUCT_PACKAGES += \
+ 	treble-overlay-moto-tundra \
+ 	treble-overlay-moto-tundra-systemui \
+ 	treble-overlay-mtk-ims \
++	treble-overlay-mtk-ims-iwlan \
+ 	treble-overlay-nokia-b2n-7plus \
+ 	treble-overlay-nokia-ctl-7-1 \
+ 	treble-overlay-nokia-drg-6.1plus-x6 \
+-- 
+2.47.3
+

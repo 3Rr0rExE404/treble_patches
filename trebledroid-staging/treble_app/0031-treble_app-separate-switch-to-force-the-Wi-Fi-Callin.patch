@@ -1,20 +1,13 @@
-From f3577e1225c914785c259b16e99e9e3b147885a1 Mon Sep 17 00:00:00 2001
+From 50604cef632356c8f043abcc936a087422934e4e Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 20:55:06 +0100
-Subject: [PATCH] treble_app: separate switch to force the Wi-Fi Calling
+Subject: [PATCH 31/32] treble_app: separate switch to force the Wi-Fi Calling
  setting
 
 "Force the presence of 4G Calling setting" also set
 persist.dbg.wfc_avail_ovr, so turning on VoLTE always made Wi-Fi Calling
-available and, with the carrier default of Wi-Fi preferred, on.
-
-On recent MediaTek phones (POCO X7 Pro, Dimensity 8400) IMS runs in the
-modem and the vendor has no ePDG daemons; stock HyperOS ties the Wi-Fi
-tunnel to the modem with MtkQualifiedNetworksService and WfoService.
-On the GSI the AOSP Iwlan tunnel comes up but carries nothing from the
-modem, the MediaTek ImsService still reports IWLAN registration (so
-calls show the Wi-Fi Calling icon while they go over LTE), and the idle
-tunnel drops at the first dead peer detection.
+available and, with the carrier default of Wi-Fi preferred, on. Users
+who only need VoLTE could not keep Wi-Fi Calling hidden.
 
 Give Wi-Fi Calling its own switch, off by default. On the first start
 after the update it takes the current persist.dbg.wfc_avail_ovr value,
@@ -71,7 +64,7 @@ index a668f77..ee4854e 100644
      val useImsStack = "key_ims_use_imsstack"
      val imsStackPackage = "com.android.imsstack"
 diff --git a/app/src/main/res/xml/pref_ims.xml b/app/src/main/res/xml/pref_ims.xml
-index 2446420..e972829 100644
+index 2446420..20fc427 100644
 --- a/app/src/main/res/xml/pref_ims.xml
 +++ b/app/src/main/res/xml/pref_ims.xml
 @@ -20,4 +20,9 @@
@@ -82,7 +75,7 @@ index 2446420..e972829 100644
 +        android:defaultValue="false"
 +        android:key="key_ims_force_enable_wfc"
 +        android:title="Force the presence of Wi-Fi Calling setting"
-+        android:summary="Leave off on recent MediaTek phones with an IMS APK: their modem cannot use the Wi-Fi tunnel, so Wi-Fi Calling only changes the call icon while calls still go over LTE" />
++        android:summary="Show the Wi-Fi Calling switch even when the carrier configuration hides it" />
  </PreferenceScreen>
 -- 
 2.47.3

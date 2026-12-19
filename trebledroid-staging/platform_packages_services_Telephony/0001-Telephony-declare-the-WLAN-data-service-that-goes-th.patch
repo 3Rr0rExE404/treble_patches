@@ -1,0 +1,44 @@
+From 0adcfafa6375f79e484fb78f6d9aecd5b1297699 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 23:39:09 +0100
+Subject: [PATCH] Telephony: declare the WLAN data service that goes through
+ the RIL
+
+Declare IwlanRilDataService from telephony-common so an overlay can bind it
+as the WLAN data service on modems that run ePDG themselves.
+
+The cellular data service is bound by package name when
+config_wwan_data_service_class is empty, which is the default. With two
+data services in com.android.phone that lookup takes the highest priority
+match, so the new one gets priority -1 and the cellular binding still
+lands on CellularDataService.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I295dbd522757226135d32a87ec9203faffef2f84
+---
+ AndroidManifest.xml | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 530c40086..3cd4f94a4 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -654,6 +654,15 @@
+                 <action android:name="android.telephony.data.DataService" />
+             </intent-filter>
+         </service>
++        <!-- WLAN data service for modems that run ePDG themselves, picked by an overlay. The
++             lower priority keeps a cellular binding by package name on CellularDataService. -->
++        <service android:name="com.android.internal.telephony.data.IwlanRilDataService"
++            android:exported="true"
++            android:permission="android.permission.BIND_TELEPHONY_DATA_SERVICE" >
++            <intent-filter android:priority="-1">
++                <action android:name="android.telephony.data.DataService" />
++            </intent-filter>
++        </service>
+ 
+         <activity
+             android:name=".settings.RadioInfo"
+-- 
+2.47.3
+

@@ -1,0 +1,55 @@
+From a7f6ba3396def52a58ba725e2bcbbca5b1caf204 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 23:38:30 +0100
+Subject: [PATCH] telephony: add a WLAN data service that goes through the RIL
+
+MediaTek modems run ePDG and the IMS stack themselves. When the framework
+sets up or hands over a data network on IWLAN, the request has to reach the
+modem through the RIL, as MediaTek's own IwlanDataService does on stock.
+Google Iwlan instead builds a second IKE tunnel from the AP, which the
+modem never uses and which competes with the modem's session at the ePDG.
+
+IwlanRilDataService reuses the cellular provider in a class of its own, so
+the WLAN transport gets a separate service instance and the cellular
+provider is never shared or removed. An overlay selects it through
+config_wlan_data_service_class.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I0b01cbc98217b73b68522cf12e9fbb3cf863a7b8
+---
+ .../telephony/data/IwlanRilDataService.java   | 23 +++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+ create mode 100644 src/java/com/android/internal/telephony/data/IwlanRilDataService.java
+
+diff --git a/src/java/com/android/internal/telephony/data/IwlanRilDataService.java b/src/java/com/android/internal/telephony/data/IwlanRilDataService.java
+new file mode 100644
+index 0000000000..09372526af
+--- /dev/null
++++ b/src/java/com/android/internal/telephony/data/IwlanRilDataService.java
+@@ -0,0 +1,23 @@
++/*
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.internal.telephony.data;
++
++import com.android.telephony.Rlog;
++
++/**
++ * WLAN data service for modems that run ePDG themselves, such as MediaTek ones. The modem
++ * builds the IWLAN tunnel, so setup, teardown and handover go to the RIL with the IWLAN access
++ * network, the same way the cellular data service sends them. Its own class gives the WLAN
++ * transport a separate service instance, so the cellular provider is never shared or removed.
++ */
++public class IwlanRilDataService extends CellularDataService {
++    private static final String TAG = IwlanRilDataService.class.getSimpleName();
++
++    @Override
++    public DataServiceProvider onCreateDataServiceProvider(int slotIndex) {
++        Rlog.d(TAG, "IWLAN data service over the RIL for slot " + slotIndex);
++        return super.onCreateDataServiceProvider(slotIndex);
++    }
++}
+-- 
+2.47.3
+

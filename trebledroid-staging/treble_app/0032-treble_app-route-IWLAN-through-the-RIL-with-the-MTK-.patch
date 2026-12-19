@@ -1,0 +1,42 @@
+From f6c7a138071efb153b393c5c219d5abd35985d31 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 23:40:24 +0100
+Subject: [PATCH 32/32] treble_app: route IWLAN through the RIL with the MTK
+ IMS overlay
+
+MediaTek modems run ePDG and IMS themselves; the MTK IMS APK only feeds
+them the Wi-Fi state. Google Iwlan, the default WLAN data service, builds
+a second IKE tunnel from the AP that the modem never uses and that
+competes with the modem's own session at the ePDG.
+
+Turn on me.phh.treble.overlay.mtkims_iwlan whenever the MTK IMS telephony
+overlay is selected, so the WLAN data service becomes IwlanRilDataService
+and IWLAN setup and handover reach the modem like on stock. With the AOSP
+IMS stack or FlossIMS, which run IMS on the AP, it stays off and Google
+Iwlan keeps building the tunnel.
+
+Tested on a POCO X7 Pro (Dimensity 8400) with the same routing set up by
+hand: a call in airplane mode over Wi-Fi, and an LTE to Wi-Fi handover
+accepted by the modem followed by a call on Wi-Fi.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/src/main/java/me/phh/treble/app/Ims.kt | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/app/src/main/java/me/phh/treble/app/Ims.kt b/app/src/main/java/me/phh/treble/app/Ims.kt
+index c960371..84470ac 100644
+--- a/app/src/main/java/me/phh/treble/app/Ims.kt
++++ b/app/src/main/java/me/phh/treble/app/Ims.kt
+@@ -220,5 +220,8 @@ object Ims: EntryStartup {
+                     .forEach { OverlayPicker.setOverlayEnabled(it, false) }
+             OverlayPicker.setOverlayEnabled(selectOverlay, true)
+         }
++        // the mediatek modem runs epdg itself, so iwlan goes through the ril; ap side stacks keep google iwlan
++        OverlayPicker.setOverlayEnabled("me.phh.treble.overlay.mtkims_iwlan",
++                selectOverlay == "me.phh.treble.overlay.mtkims_telephony")
+     }
+ }
+-- 
+2.47.3
+
