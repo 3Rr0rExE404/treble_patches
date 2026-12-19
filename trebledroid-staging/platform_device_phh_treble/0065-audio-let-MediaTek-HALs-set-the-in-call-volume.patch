@@ -1,0 +1,141 @@
+From 5bcf9b8f777be2fce97fdc17f9ce46d49eb09b2c Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 00:55:23 +0100
+Subject: [PATCH] audio: let MediaTek HALs set the in-call volume
+
+MediaTek audio HALs set the in-call level of their speech processing from
+the volumeIndex parameter, which their stock audio policy extension sends.
+With a flat speech gain table, as on Xiaomi phones, calls otherwise stay at
+full volume. The AIDL HAL only gets vendor parameters through the audio
+parameter parser, which stock builds ship in system_ext.
+
+phh-on-data.sh detects the MediaTek audio HAL (sys.phh.mtk_audio_hal) and,
+unless the treble app switch persist.sys.phh.mtk_call_volume is false,
+sets sys.phh.mtk_voice_volume_index for the audio policy. On the AIDL HAL
+it also sets ro.audio.ihaladaptervendorextension_enabled and starts the
+parser through sys.phh.mtk_audio_parser. It runs at early-boot, after the
+persistent properties are loaded and before audioserver starts.
+
+Ship the parser and give it the stock SELinux domain and labels.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ base.mk                            |  4 ++++
+ phh-on-data.sh                     | 22 ++++++++++++++++++++++
+ sepolicy/audio_parameter_parser.te | 16 ++++++++++++++++
+ sepolicy/file_contexts             |  2 ++
+ sepolicy/service_contexts          |  3 +++
+ vndk.rc                            |  5 +++++
+ 6 files changed, 52 insertions(+)
+ create mode 100644 sepolicy/audio_parameter_parser.te
+
+diff --git a/base.mk b/base.mk
+index 1405944..ff59c61 100644
+--- a/base.mk
++++ b/base.mk
+@@ -17,6 +17,10 @@ PRODUCT_COPY_FILES += \
+     device/phh/treble/bluetooth/audio/config/sysbta_audio_policy_configuration.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/sysbta_audio_policy_configuration.xml \
+     device/phh/treble/bluetooth/audio/config/sysbta_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/sysbta_audio_policy_configuration_7_0.xml
+ 
++# Audio parameter parser for MediaTek AIDL audio HALs, started by phh-on-data.sh
++PRODUCT_PACKAGES += \
++    android.hardware.audio.parameter_parser.example_service
++
+ SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/phh/treble/sepolicy
+ PRODUCT_PACKAGE_OVERLAYS += device/phh/treble/overlay
+ 
+diff --git a/phh-on-data.sh b/phh-on-data.sh
+index 472d16e..1aadc0f 100644
+--- a/phh-on-data.sh
++++ b/phh-on-data.sh
+@@ -29,3 +29,25 @@ if [ "$vndk" = 28 ];then
+     mount $minijailSrc64 /vendor/lib64/libminijail.so
+     mount $minijailSrc /vendor/lib/libminijail.so
+ fi
++
++# MediaTek audio HALs set the in-call level from the volumeIndex parameter, which the audio
++# policy sends when sys.phh.mtk_voice_volume_index is set. The AIDL HAL only gets vendor
++# parameters through the parameter parser service, as on stock system_ext. Treble app switch
++# (persist.sys.phh.mtk_call_volume), on unless turned off; sys.phh.mtk_audio_hal tells the app
++# to show it.
++mtk_audio_hal=""
++if [ -f /vendor/bin/hw/android.hardware.audio.service-aidl.mediatek ];then
++    mtk_audio_hal=aidl
++elif ls /vendor/lib*/hw/audio.primary.mediatek.so /vendor/lib*/hw/audio.primary.mt[0-9]*.so >/dev/null 2>&1;then
++    mtk_audio_hal=hidl
++fi
++if [ -n "$mtk_audio_hal" ];then
++    setprop sys.phh.mtk_audio_hal "$mtk_audio_hal"
++    if [ "$(getprop persist.sys.phh.mtk_call_volume)" != false ];then
++        setprop sys.phh.mtk_voice_volume_index true
++        if [ "$mtk_audio_hal" = aidl ];then
++            resetprop_phh ro.audio.ihaladaptervendorextension_enabled true
++            setprop sys.phh.mtk_audio_parser true
++        fi
++    fi
++fi
+diff --git a/sepolicy/audio_parameter_parser.te b/sepolicy/audio_parameter_parser.te
+new file mode 100644
+index 0000000..0a08d9a
+--- /dev/null
++++ b/sepolicy/audio_parameter_parser.te
+@@ -0,0 +1,16 @@
++# Audio parameter parser (frameworks/av/services/audioparameterparser), the
++# IHalAdapterVendorExtension that hands legacy parameters to MediaTek AIDL audio
++# HALs. Same rules as the stock system_ext policy of MediaTek phones.
++type audio_vendor_parameter_parser, domain, coredomain;
++type audio_vendor_parameter_parser_exec, system_file_type, exec_type, file_type;
++init_daemon_domain(audio_vendor_parameter_parser)
++
++type audio_vendor_parameter_parser_service, service_manager_type;
++
++binder_use(audio_vendor_parameter_parser)
++binder_service(audio_vendor_parameter_parser)
++add_service(audio_vendor_parameter_parser, audio_vendor_parameter_parser_service)
++get_prop(audio_vendor_parameter_parser, system_audio_config_prop)
++
++binder_call(audioserver, audio_vendor_parameter_parser)
++allow audioserver audio_vendor_parameter_parser_service:service_manager find;
+diff --git a/sepolicy/file_contexts b/sepolicy/file_contexts
+index bd5b48d..851924b 100644
+--- a/sepolicy/file_contexts
++++ b/sepolicy/file_contexts
+@@ -16,6 +16,8 @@
+ /system/bin/hw/android.hardware.biometrics.fingerprint@2.1-service.oppo.compat u:object_r:hal_fingerprint_oppo_compat_exec:s0
+ /system/bin/hw/android.hardware.biometrics.fingerprint@2.1-service.oplus.compat u:object_r:hal_fingerprint_oppo_compat_exec:s0
+ 
++/(system_ext|system/system_ext)/bin/hw/android\.hardware\.audio\.parameter_parser\.example_service u:object_r:audio_vendor_parameter_parser_exec:s0
++
+ /efs u:object_r:efs_file:s0
+ 
+ /dev/smcinvoke u:object_r:smcinvoke_device:s0
+diff --git a/sepolicy/service_contexts b/sepolicy/service_contexts
+index 2d87aa6..9a41570 100644
+--- a/sepolicy/service_contexts
++++ b/sepolicy/service_contexts
+@@ -18,3 +18,6 @@ android.hardware.biometrics.fingerprint.IFingerprint/defaultHIDL     u:object_r:
+ 
+ # QcRilAm
+ me.phh.qcrilam                                                            u:object_r:qcrilam_service:s0
++
++# Audio parameter parser for MediaTek AIDL audio HALs
++android.media.audio.IHalAdapterVendorExtension/default u:object_r:audio_vendor_parameter_parser_service:s0
+diff --git a/vndk.rc b/vndk.rc
+index e7dedad..cc165ef 100644
+--- a/vndk.rc
++++ b/vndk.rc
+@@ -125,6 +125,11 @@ on property:persist.sys.phh.ims.floss=true
+ on property:persist.sys.phh.ims.aosp=true
+     exec u:r:phhsu_daemon:s0 root -- /system/bin/resetprop_phh ro.telephony.iwlan_operation_mode AP-assisted
+ 
++# set by phh-on-data.sh on MediaTek AIDL audio HALs together with
++# ro.audio.ihaladaptervendorextension_enabled
++on property:sys.phh.mtk_audio_parser=true
++    start audio_parameter_parser_service
++
+ on property:persist.sys.phh.enable_sf_gl_backpressure=*
+     setprop debug.sf.enable_gl_backpressure ${persist.sys.phh.enable_sf_gl_backpressure}
+ 
+-- 
+2.47.3
+

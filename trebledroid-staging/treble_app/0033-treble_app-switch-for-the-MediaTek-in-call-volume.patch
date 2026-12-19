@@ -1,0 +1,95 @@
+From e0b2bc0aa551114f2dcf62a8f9cd7bcdbe48fea9 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 00:57:23 +0100
+Subject: [PATCH] treble_app: switch for the MediaTek in-call volume
+
+The GSI lets MediaTek audio HALs set the in-call level by sending them
+the volume index their stock audio policy sends, through the parameter
+parser on AIDL HALs. phh-on-data.sh turns it on at boot unless
+persist.sys.phh.mtk_call_volume is false.
+
+Add "MediaTek in-call volume" to the Audio section, on by default and
+shown only when phh-on-data.sh detected a MediaTek audio HAL
+(sys.phh.mtk_audio_hal). It takes effect after a reboot.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/src/main/java/me/phh/treble/app/Misc.kt         | 6 ++++++
+ app/src/main/java/me/phh/treble/app/MiscSettings.kt | 6 ++++++
+ app/src/main/res/xml/pref_misc.xml                  | 5 +++++
+ 3 files changed, 17 insertions(+)
+
+diff --git a/app/src/main/java/me/phh/treble/app/Misc.kt b/app/src/main/java/me/phh/treble/app/Misc.kt
+index f01e694..fcc20b7 100644
+--- a/app/src/main/java/me/phh/treble/app/Misc.kt
++++ b/app/src/main/java/me/phh/treble/app/Misc.kt
+@@ -457,6 +457,11 @@ object Misc: EntryStartup {
+                 val value = sp.getBoolean(key, true)
+                 SystemProperties.set("persist.sys.phh.trust_langsdorff_key", if (value) "true" else "false")
+             }
++            MiscSettings.mtkCallVolume -> {
++                // phh-on-data.sh reads it at boot, so it applies after a reboot
++                val value = sp.getBoolean(key, true)
++                SystemProperties.set("persist.sys.phh.mtk_call_volume", if (value) "true" else "false")
++            }
+             MiscSettings.keyguardChargingDetails -> {
+                 // SystemUI reads it on every refresh, so it applies at once
+                 val value = sp.getBoolean(key, true)
+@@ -488,6 +493,7 @@ object Misc: EntryStartup {
+             sp.edit().putBoolean(MiscSettings.headsetFix, HuaweiSettings.enabled()).commit()
+         sp.edit().putBoolean(MiscSettings.sysbta, SystemProperties.getBoolean("persist.bluetooth.system_audio_hal.enabled", false)).apply()
+         sp.edit().putBoolean(MiscSettings.keyguardChargingDetails, SystemProperties.getBoolean("persist.sys.phh.keyguard_charging_details", true)).apply()
++        sp.edit().putBoolean(MiscSettings.mtkCallVolume, SystemProperties.getBoolean("persist.sys.phh.mtk_call_volume", true)).apply()
+         sp.edit().putBoolean(MiscSettings.keyguardChargingPin, SystemProperties.getBoolean("persist.sys.phh.keyguard_charging_pin", true)).apply()
+         sp.edit().putBoolean(MiscSettings.trustPhhKey, SystemProperties.getBoolean("persist.sys.phh.trust_phh_key", true)).apply()
+         sp.edit().putBoolean(MiscSettings.trustLangsdorffKey, SystemProperties.getBoolean("persist.sys.phh.trust_langsdorff_key", true)).apply()
+diff --git a/app/src/main/java/me/phh/treble/app/MiscSettings.kt b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
+index 3378168..1347dd1 100644
+--- a/app/src/main/java/me/phh/treble/app/MiscSettings.kt
++++ b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
+@@ -4,6 +4,7 @@ import android.app.AlertDialog
+ import android.app.Application
+ import android.hardware.display.DisplayManager
+ import android.os.Bundle
++import android.os.SystemProperties
+ import android.system.Os
+ import android.util.Log
+ import androidx.preference.ListPreference
+@@ -67,6 +68,7 @@ object MiscSettings : Settings {
+     val bpfSpoofKernelVersion = "key_misc_bpf_spoof_kernel_version"
+     val keyguardChargingDetails = "key_misc_keyguard_charging_details"
+     val keyguardChargingPin = "key_misc_keyguard_charging_pin"
++    val mtkCallVolume = "key_misc_mtk_call_volume"
+     val grapheneosConnectivityCheck = "key_misc_grapheneos_connectivity_check"
+     val ntpPool = "key_misc_ntp_pool"
+     val trustPhhKey = "key_misc_trust_phh_key"
+@@ -158,6 +160,10 @@ class MiscSettingsFragment : SettingsFragment() {
+         // The BPF kernel version spoof only matters on kernels older than 5.10
+         findPreference<Preference>(MiscSettings.bpfSpoofKernelVersion)?.isVisible =
+             kernelOlderThan(5, 10)
++
++        // Only MediaTek audio HALs take the in-call level this way; phh-on-data.sh detects them
++        findPreference<Preference>(MiscSettings.mtkCallVolume)?.isVisible =
++            SystemProperties.get("sys.phh.mtk_audio_hal", "").isNotEmpty()
+     }
+ 
+     private fun kernelOlderThan(major: Int, minor: Int): Boolean {
+diff --git a/app/src/main/res/xml/pref_misc.xml b/app/src/main/res/xml/pref_misc.xml
+index 7c53ff0..f13a1f2 100644
+--- a/app/src/main/res/xml/pref_misc.xml
++++ b/app/src/main/res/xml/pref_misc.xml
+@@ -56,6 +56,11 @@
+             android:defaultValue="false"
+             android:key="key_misc_disable_fast_audio"
+             android:title="Disable fast audio" />
++        <SwitchPreference
++            android:defaultValue="true"
++            android:key="key_misc_mtk_call_volume"
++            android:title="MediaTek in-call volume"
++            android:summary="Lets the volume buttons change the call volume on MediaTek phones that otherwise stay at full volume\nRequires a reboot" />
+     </PreferenceCategory>
+     <PreferenceCategory android:title="User interface">
+         <EditTextPreference
+-- 
+2.47.3
+

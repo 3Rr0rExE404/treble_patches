@@ -1,0 +1,119 @@
+From 501c7626b9663fcdd3dd86e24401737a63264554 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 00:53:35 +0100
+Subject: [PATCH 10/12] audioparameterparser: forward raw legacy parameters to
+ the HAL
+
+The MediaTek AIDL audio HAL receives legacy parameters as they are: the raw
+keys, or the raw "key=value;..." string, arrive as the id of a single
+VendorParameter, go to the legacy HAL getParameters/setParameters, and the
+answer comes back as "key=value" pairs in the ids. Stock MediaTek builds
+ship such a parser in system_ext together with
+ro.audio.ihaladaptervendorextension_enabled; without it libaudiohal drops
+every vendor key, including the volume index the HAL needs to set the
+in-call level.
+
+Turn the example parser into that pass-through and mark the service
+disabled: audioserver only uses it when
+ro.audio.ihaladaptervendorextension_enabled is set, so whatever sets the
+property starts the service as well.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I0e0551fee553d47e20ceffe4a827ebed23581a47
+---
+ .../audioparameterparser/ParameterParser.cpp  | 44 +++++++++----------
+ ....audio.parameter_parser.example_service.rc |  2 +
+ 2 files changed, 24 insertions(+), 22 deletions(-)
+
+diff --git a/services/audioparameterparser/ParameterParser.cpp b/services/audioparameterparser/ParameterParser.cpp
+index 3f39fce33d..bfef6a32fa 100644
+--- a/services/audioparameterparser/ParameterParser.cpp
++++ b/services/audioparameterparser/ParameterParser.cpp
+@@ -19,34 +19,38 @@
+ #include "ParameterParser.h"
+ 
+ #include <android-base/logging.h>
+-#include <media/AudioParameter.h>
+ 
+ namespace vendor::audio::parserservice {
+ 
+ using ::aidl::android::hardware::audio::core::VendorParameter;
+ using ParameterScope = ::aidl::android::media::audio::IHalAdapterVendorExtension::ParameterScope;
+-using ScopeType = ::aidl::android::media::audio::IHalAdapterVendorExtension::ScopeType;
++
++// The MediaTek AIDL audio HAL takes legacy parameters as they are: the raw keys, or the raw
++// "key=value;..." string, come in as the id of a single VendorParameter and go to the legacy
++// HAL getParameters/setParameters, which answers with "key=value" pairs in the ids. Stock
++// MediaTek builds ship this parser in system_ext; the GSI starts it only on those HALs.
+ 
+ ::ndk::ScopedAStatus ParameterParser::parseVendorParameterIds(
+         const ParameterScope& in_scope, const std::string& in_rawKeys,
+         std::vector<std::string>* _aidl_return) {
+     LOG(DEBUG) << __func__ << ": scope: " << in_scope.toString() << ", keys: " << in_rawKeys;
+-    if (in_scope.scope == ScopeType::MODULE) {
+-        ::android::AudioParameter params(::android::String8(in_rawKeys.c_str()));
+-        if (params.containsKey(
+-                    ::android::String8(::android::AudioParameter::keyClipTransitionSupport))) {
+-            _aidl_return->emplace_back(::android::AudioParameter::keyClipTransitionSupport);
+-        }
++    if (!in_rawKeys.empty()) {
++        _aidl_return->push_back(in_rawKeys);
+     }
+     return ::ndk::ScopedAStatus::ok();
+ }
+ 
+-::ndk::ScopedAStatus ParameterParser::parseVendorParameters(const ParameterScope& in_scope,
+-                                                            const std::string& in_rawKeysAndValues,
+-                                                            std::vector<VendorParameter>*,
+-                                                            std::vector<VendorParameter>*) {
++::ndk::ScopedAStatus ParameterParser::parseVendorParameters(
++        const ParameterScope& in_scope, const std::string& in_rawKeysAndValues,
++        std::vector<VendorParameter>* out_syncParameters,
++        std::vector<VendorParameter>* /* out_asyncParameters */) {
+     LOG(DEBUG) << __func__ << ": scope: " << in_scope.toString()
+                << ", keys/values: " << in_rawKeysAndValues;
++    if (!in_rawKeysAndValues.empty()) {
++        VendorParameter param;
++        param.id = in_rawKeysAndValues;
++        out_syncParameters->push_back(std::move(param));
++    }
+     return ::ndk::ScopedAStatus::ok();
+ }
+ 
+@@ -67,17 +71,13 @@ using ScopeType = ::aidl::android::media::audio::IHalAdapterVendorExtension::Sco
+         std::string* _aidl_return) {
+     LOG(DEBUG) << __func__ << ": scope: " << in_scope.toString()
+                << ", parameters: " << ::android::internal::ToString(in_parameters);
+-    if (in_scope.scope == ScopeType::MODULE) {
+-        ::android::AudioParameter result;
+-        for (const auto& param : in_parameters) {
+-            if (param.id == ::android::AudioParameter::keyClipTransitionSupport) {
+-                result.addInt(
+-                        ::android::String8(::android::AudioParameter::keyClipTransitionSupport),
+-                        true);
+-            }
+-        }
+-        *_aidl_return = result.toString().c_str();
++    std::string result;
++    for (const auto& param : in_parameters) {
++        if (param.id.empty()) continue;
++        if (!result.empty()) result += ";";
++        result += param.id;
+     }
++    *_aidl_return = result;
+     return ::ndk::ScopedAStatus::ok();
+ }
+ 
+diff --git a/services/audioparameterparser/android.hardware.audio.parameter_parser.example_service.rc b/services/audioparameterparser/android.hardware.audio.parameter_parser.example_service.rc
+index bc30f8cce3..84d12aac9c 100644
+--- a/services/audioparameterparser/android.hardware.audio.parameter_parser.example_service.rc
++++ b/services/audioparameterparser/android.hardware.audio.parameter_parser.example_service.rc
+@@ -4,3 +4,5 @@ service audio_parameter_parser_service /system_ext/bin/hw/android.hardware.audio
+     group media
+     ioprio rt 4
+     task_profiles ProcessCapacityHigh HighPerformance
++    # audioserver only uses it with ro.audio.ihaladaptervendorextension_enabled, started together
++    disabled
+-- 
+2.47.3
+

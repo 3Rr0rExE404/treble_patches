@@ -1,0 +1,58 @@
+From b53aa2353cfd6a019bf437b91499dc06b8534430 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 00:27:50 +0100
+Subject: [PATCH 11/12] libaudiohal: do not block forever on the vendor
+ extension service
+
+With ro.audio.ihaladaptervendorextension_enabled set, the first vendor
+parameter call waits for IHalAdapterVendorExtension/default with
+AServiceManager_waitForService. On a GSI the parser is started by a boot
+script, so if it ever fails to start, every audio parameter call would
+hang and audio would stop working.
+
+Poll for up to five seconds instead and carry on without vendor
+parameters if the service is not there, which is how audio behaves when
+the property is not set.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: If712bc4acdeee17e6bd61c50f4e24ae4f6490018
+---
+ media/libaudiohal/impl/DevicesFactoryHalAidl.cpp | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/media/libaudiohal/impl/DevicesFactoryHalAidl.cpp b/media/libaudiohal/impl/DevicesFactoryHalAidl.cpp
+index b4c2d362e7..ce7a72433c 100644
+--- a/media/libaudiohal/impl/DevicesFactoryHalAidl.cpp
++++ b/media/libaudiohal/impl/DevicesFactoryHalAidl.cpp
+@@ -20,6 +20,8 @@
+ #include <mutex>
+ #include <string>
+ 
++#include <unistd.h>
++
+ #define LOG_TAG "DevicesFactoryHalAidl"
+ //#define LOG_NDEBUG 0
+ 
+@@ -125,9 +127,17 @@ class HalAdapterVendorExtensionWrapper :
+         if (reset || !mVendorExt.has_value()) {
+             if (property_get_bool("ro.audio.ihaladaptervendorextension_enabled", false)) {
+                 auto serviceName = std::string(IHalAdapterVendorExtension::descriptor) + "/default";
++                // Poll for a bounded time instead of waiting forever: on a GSI the parser is
++                // started by a boot script, and audio must keep working if it never shows up.
++                ndk::SpAIBinder binder;
++                for (int i = 0; i < 50 && binder.get() == nullptr; ++i) {
++                    binder = ndk::SpAIBinder(AServiceManager_checkService(serviceName.c_str()));
++                    if (binder.get() == nullptr) usleep(100 * 1000);
++                }
++                ALOGW_IF(binder.get() == nullptr, "%s not found, vendor parameters are dropped",
++                         serviceName.c_str());
+                 mVendorExt = std::shared_ptr<IHalAdapterVendorExtension>(
+-                        IHalAdapterVendorExtension::fromBinder(ndk::SpAIBinder(
+-                                        AServiceManager_waitForService(serviceName.c_str()))));
++                        IHalAdapterVendorExtension::fromBinder(binder));
+             } else {
+                 mVendorExt = nullptr;
+             }
+-- 
+2.47.3
+

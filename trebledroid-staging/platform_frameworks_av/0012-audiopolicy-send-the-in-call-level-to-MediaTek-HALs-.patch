@@ -1,0 +1,93 @@
+From 196252e6753e9dec4f1862695351f84d85d50a4c Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 00:28:52 +0100
+Subject: [PATCH 12/12] audiopolicy: send the in-call level to MediaTek HALs as
+ volumeIndex
+
+MediaTek audio HALs set the in-call level of their speech processing from
+the volumeIndex parameter (levels 0-7), which their stock audio policy
+extension sends with volumeStreamType and volumeDevice on every voice
+volume change. setVoiceVolume reaches the HAL too, but with a flat speech
+gain table, as on Xiaomi phones, it changes nothing and calls stay at full
+volume whatever the slider says.
+
+When sys.phh.mtk_voice_volume_index is set, send the voice volume as
+"volumeStreamType=0;volumeDevice=<device>;volumeIndex=<level>" next to
+setVoiceVolume, with the volume steps spread over levels 1 to 7 (level 0
+is what the HAL uses before any index, at full volume). Bluetooth SCO and
+LE calls keep host-side volume and are left alone.
+
+Tested on a POCO X7 Pro (MT6899) by sending the parameter to the HAL by
+hand during a call: level 1 is quiet and level 7 is loud on the earpiece.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Change-Id: I4a6f13934399fe8434b5a29a52efa330314a9799
+---
+ .../managerdefault/AudioPolicyManager.cpp     | 28 +++++++++++++++++++
+ .../managerdefault/AudioPolicyManager.h       |  4 +++
+ 2 files changed, 32 insertions(+)
+
+diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+index 18636aa686..cb8a57a8b4 100644
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+@@ -9382,6 +9382,9 @@ status_t AudioPolicyManager::checkAndSetVolume(IVolumeCurves &curves,
+                                             !isSingleDeviceType(deviceTypes,
+                                                                 audio_is_ble_out_device);
+             setVoiceVolume(index, curves, voiceVolumeManagedByHost, delayMs);
++            if (voiceVolumeManagedByHost) {
++                sendMtkVoiceVolumeIndex(index, curves, deviceTypes, delayMs);
++            }
+         }
+     }
+     return NO_ERROR;
+@@ -9408,6 +9411,31 @@ void AudioPolicyManager::setVoiceVolume(
+     }
+ }
+ 
++// MediaTek audio HALs set the in-call level of their speech processing from the volumeIndex
++// parameter, levels 0-7 (AudioALSAStreamManager::setVolumeIndex); with a flat speech gain table,
++// as on Xiaomi phones, setVoiceVolume alone leaves calls at full volume. Their stock audio policy
++// extension sends it on every voice volume change. The boot script sets the property on them.
++void AudioPolicyManager::sendMtkVoiceVolumeIndex(int index, IVolumeCurves &curves,
++                                                 const DeviceTypeSet& deviceTypes, int delayMs) {
++    if (!property_get_bool("sys.phh.mtk_voice_volume_index", false)) return;
++
++    // Level 0 is what the HAL uses before any index arrives, at full volume, so the volume
++    // steps spread over levels 1 (quietest) to 7.
++    const int minIndex = curves.getVolumeIndexMin();
++    const int maxIndex = curves.getVolumeIndexMax();
++    int halIndex = 7;
++    if (maxIndex > minIndex) {
++        const int step = std::clamp(index, minIndex, maxIndex) - minIndex;
++        halIndex = 1 + (step * 6 + (maxIndex - minIndex) / 2) / (maxIndex - minIndex);
++    }
++    mpClientInterface->setParameters(AUDIO_IO_HANDLE_NONE,
++            String8::format("volumeStreamType=%d;volumeDevice=%u;volumeIndex=%d",
++                            static_cast<int>(AUDIO_STREAM_VOICE_CALL),
++                            static_cast<unsigned int>(deviceTypesToBitMask(deviceTypes)),
++                            halIndex),
++            delayMs);
++}
++
+ void AudioPolicyManager::updateVoiceBtScoVolumeSrcForCalls(VolumeSource volumeSource,
+                                                           bool& isVoiceVolSrc,
+                                                           bool& isBtScoVolSrc) {
+diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.h b/services/audiopolicy/managerdefault/AudioPolicyManager.h
+index b3ba682e71..0088d2e93a 100644
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.h
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.h
+@@ -725,6 +725,10 @@ protected:
+ 
+         void setVoiceVolume(int index, IVolumeCurves &curves, bool isVoiceVolSrc, int delayMs);
+ 
++        // Sends the in-call level to MediaTek audio HALs as their volumeIndex parameter.
++        void sendMtkVoiceVolumeIndex(int index, IVolumeCurves &curves,
++                                     const DeviceTypeSet& deviceTypes, int delayMs);
++
+         // Updates the booleans isVoiceVolSrc and isBtScoVolSrc according to the
+         // volume source supplied.
+         void updateVoiceBtScoVolumeSrcForCalls(VolumeSource volumeSource,
+-- 
+2.47.3
+
