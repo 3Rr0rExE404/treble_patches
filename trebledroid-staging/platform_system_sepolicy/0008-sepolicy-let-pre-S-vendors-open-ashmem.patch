@@ -1,0 +1,69 @@
+From 09e4d97b361d6f4389161500d5d133b55124b963 Mon Sep 17 00:00:00 2001
+From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
+Date: Sun, 8 Nov 2026 10:43:57 +0000
+Subject: [PATCH] sepolicy: let pre-S vendors open ashmem
+
+Android 17 no longer lets every domain open the libcutils ashmem device
+from the platform policy. Vendors up to API 202504 get the rule back from
+their own policy or from the 31.0 to 202504 compat files, but the
+restored 28.0, 29.0 and 30.0 compat files do not have it. libcutils uses
+/dev/ashmem on all vendors below API 202604, so on a vendor with 29.0
+policy system_server dies at start with "Failed to create ashmem:
+Permission denied" and restarts every 5 seconds, surfaceflinger fails on
+the same denial, and the screen stays black with no adb.
+
+Add the same rule the newer compat files have.
+
+[24.0: RestlessOS 2947aee3 amended this into their revert patch
+(trebledroid platform_system_sepolicy 0001 here is the copy from before
+it, cc8d671); kept as a separate patch. Seen on a Lenovo Tab M8 HD
+(TB-8505F, Android 10 vendor) in cawilliamson/treble_restlessos#242 and
+3Rr0rExE404/LineageOS_gsi#3. Compat files only load on vendors with the
+matching policy version, so vendors at 31.0 and newer are not affected.]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ private/compat/28.0/28.0.compat.cil | 4 ++++
+ private/compat/29.0/29.0.compat.cil | 4 ++++
+ private/compat/30.0/30.0.compat.cil | 4 ++++
+ 3 files changed, 12 insertions(+)
+
+diff --git a/private/compat/28.0/28.0.compat.cil b/private/compat/28.0/28.0.compat.cil
+index 783950ce5..2a2f9c328 100644
+--- a/private/compat/28.0/28.0.compat.cil
++++ b/private/compat/28.0/28.0.compat.cil
+@@ -13,3 +13,7 @@
+ (allow mlsvendorcompat app_data_file (file (ioctl read write create getattr setattr lock append map unlink rename open watch watch_reads)))
+ (allow mlsvendorcompat privapp_data_file (dir (ioctl read write create getattr setattr lock rename open watch watch_reads add_name remove_name reparent search rmdir)))
+ (allow mlsvendorcompat privapp_data_file (file (ioctl read write create getattr setattr lock append map unlink rename open watch watch_reads)))
++
++;; New system images do not allow open() to work on ashmem for all domains,
++;; so add it for compatibility with older vendor images.
++(allow domain ashmem_libcutils_device (chr_file (open)))
+diff --git a/private/compat/29.0/29.0.compat.cil b/private/compat/29.0/29.0.compat.cil
+index 2d37de63b..eb37e434e 100644
+--- a/private/compat/29.0/29.0.compat.cil
++++ b/private/compat/29.0/29.0.compat.cil
+@@ -36,3 +36,7 @@
+ 
+ (allow vendor_init debugfs_file_type (file (create getattr open read write setattr relabelfrom unlink map)))
+ (allow vendor_init debugfs_fs_type (file (open read setattr map)))
++
++;; New system images do not allow open() to work on ashmem for all domains,
++;; so add it for compatibility with older vendor images.
++(allow domain ashmem_libcutils_device (chr_file (open)))
+diff --git a/private/compat/30.0/30.0.compat.cil b/private/compat/30.0/30.0.compat.cil
+index c9c5f477d..cda8e4aca 100644
+--- a/private/compat/30.0/30.0.compat.cil
++++ b/private/compat/30.0/30.0.compat.cil
+@@ -37,3 +37,7 @@
+ 
+ (allow vendor_init debugfs_file_type (file (create getattr open read write setattr relabelfrom unlink map)))
+ (allow vendor_init debugfs_fs_type (file (open read setattr map)))
++
++;; New system images do not allow open() to work on ashmem for all domains,
++;; so add it for compatibility with older vendor images.
++(allow domain ashmem_libcutils_device (chr_file (open)))
+-- 
+2.47.3
+
