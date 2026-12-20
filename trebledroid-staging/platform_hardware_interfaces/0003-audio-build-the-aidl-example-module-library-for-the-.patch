@@ -1,14 +1,23 @@
-From ed7f7f952305cc0cb7d4904da65be41c564fa711 Mon Sep 17 00:00:00 2001
+From 95a364da4bde92d976fd085ae1b88fb78349ef0f Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Sun, 18 Oct 2026 11:50:58 +0300
-Subject: [PATCH 2/3] audio: build the aidl example module library for the system side sysbta
+Subject: [PATCH] audio: build the aidl example module library for the system
+ side sysbta
 
+sysbta serves an AIDL audio IModule from the system partition, built
+from the AOSP example module code. Add libaudioserviceexampleimpl_system,
+a system side static library of that code linked against the system
+Bluetooth audio session, for device/phh/treble's sysbta.
+
+[24.0: description written for this tree (2026-12-20 cleanup).]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  audio/aidl/default/Android.bp | 107 ++++++++++++++++++++++++++++++++++
  1 file changed, 107 insertions(+)
 
 diff --git a/audio/aidl/default/Android.bp b/audio/aidl/default/Android.bp
-index f46c2ee..4f82c10 100644
+index f46c2ee30d..4f82c10f04 100644
 --- a/audio/aidl/default/Android.bp
 +++ b/audio/aidl/default/Android.bp
 @@ -469,3 +469,110 @@ prebuilt_etc {
@@ -123,5 +132,5 @@ index f46c2ee..4f82c10 100644
 +    }),
 +}
 -- 
-2.50.1 (Apple Git-155)
+2.47.3
 

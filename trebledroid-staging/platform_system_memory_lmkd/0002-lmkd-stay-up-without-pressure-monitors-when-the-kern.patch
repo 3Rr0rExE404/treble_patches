@@ -1,36 +1,35 @@
-From ac6db040085b3d3bb7f54df1c71df57109e35093 Mon Sep 17 00:00:00 2001
-From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
-Date: Sun, 13 Dec 2026 15:03:31 +0100
-Subject: [PATCH] lmkd: stay up without psi triggers only when the kernel has
- none
+From 3b7cd5e523680f201ec284ac9055eeec7b3e4fa2 Mon Sep 17 00:00:00 2001
+From: "Christopher A. Williamson" <contact@chrisaw.io>
+Date: Wed, 14 Oct 2026 09:58:58 +0100
+Subject: [PATCH] lmkd: stay up without pressure monitors when the kernel
+ cannot monitor
 
-"lmkd: stay up without monitors on legacy kernels" keeps lmkd running
-when init_monitors() fails at startup, on any kernel. Two gaps:
+Vendor kernels old enough to lack both the in-kernel lowmemorykiller
+interface and psi triggers fail init_monitors(), and the exit on failure
+turns that into a five second restart loop for the whole boot.
 
-- system_server sends LMK_START_MONITORING once boot completes, and a
-  failed init_monitors() there still exits. On a kernel without psi
-  lmkd therefore crashed once on every boot.
-- On a kernel with psi a passing failure (no memory, for example) at
-  startup left lmkd without monitors until the next boot, where
-  upstream exits so that init restarts it and it tries again.
+psi_triggers_supported() checks whether the kernel can monitor memory
+pressure at all: no /proc/pressure/memory (no psi, 4.20+), a read-only
+one (psi without triggers, which came in 5.2 and were backported to some
+Android kernels only) or EINVAL/EIO on a trigger write. Only then lmkd
+goes on without monitors, at startup and on LMK_START_MONITORING, which
+system_server sends once boot completes. The control socket keeps
+answering and the kernel OOM killer stays as the last resort. Every
+other failure exits like upstream, so init restarts lmkd and it tries
+again. The probe writes a "some 500 ms in 2 s" trigger, which is valid
+for privileged and unprivileged writers.
 
-psi_triggers_supported() tells the two apart: no
-/proc/pressure/memory (no psi, 4.20+), a read-only one (psi without
-triggers, which came in 5.2 and were backported to some Android
-kernels only) or EINVAL/EIO on a trigger write mean the kernel cannot
-monitor memory pressure. Only then lmkd goes on without monitors, at
-startup and on LMK_START_MONITORING; every other failure exits like
-upstream. The probe writes a "some 500 ms in 2 s" trigger, which is
-valid for privileged and unprivileged writers.
+Squashed with:
+- lmkd: stay up without psi triggers only when the kernel has none
 
+Co-authored-by: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Change-Id: I874edf419ae1f826180c2190aea10b597446c7c4
 ---
- lmkd.cpp | 40 +++++++++++++++++++++++++++++++++++++++-
- 1 file changed, 39 insertions(+), 1 deletion(-)
+ lmkd.cpp | 44 +++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 43 insertions(+), 1 deletion(-)
 
 diff --git a/lmkd.cpp b/lmkd.cpp
-index c4a4afe..71384ef 100644
+index d7f10e7..71384ef 100644
 --- a/lmkd.cpp
 +++ b/lmkd.cpp
 @@ -30,6 +30,7 @@
@@ -94,11 +93,15 @@ index c4a4afe..71384ef 100644
  static bool init_monitors() {
      ALOGI("Wakeup counter is reset from %" PRIu64 " to 0", mp_event_count);
      mp_event_count = 0;
-@@ -3826,7 +3859,12 @@ static int init(void) {
-                 // lowmemorykiller interface nor psi (4.20+). exiting here makes
-                 // init restart us in a tight loop for the whole boot; stay up
-                 // and answer the control socket instead, degraded but alive.
--                ALOGE("Failed to initialize PSI monitors, continuing without them");
+@@ -3822,7 +3855,16 @@ static int init(void) {
+         // resource devices during boot up.
+         if (!delay_monitors_until_boot || property_get_bool("sys.boot_completed", false)) {
+             if (!init_monitors()) {
+-                return -1;
++                // [GSI] legacy vendor kernels can have neither the in-kernel
++                // lowmemorykiller interface nor psi (4.20+). exiting here makes
++                // init restart us in a tight loop for the whole boot; stay up
++                // and answer the control socket instead, degraded but alive.
 +                // Kernels with psi triggers fail like upstream, so a passing
 +                // failure is retried by the restart.
 +                if (psi_triggers_supported()) {

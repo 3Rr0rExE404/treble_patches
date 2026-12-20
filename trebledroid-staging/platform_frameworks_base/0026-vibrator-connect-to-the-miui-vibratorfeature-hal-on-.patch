@@ -1,9 +1,21 @@
-From faff8e14c774acbaf74986b8d60004d2d23a6b92 Mon Sep 17 00:00:00 2001
+From 2c7805135dabebc68ce67f058249a53e0cd447a7 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Tue, 27 Oct 2026 17:08:17 +0300
-Subject: [PATCH 34/44] vibrator: connect to the miui vibratorfeature hal on
- the vintf path
+Subject: [PATCH] vibrator: connect to the miui vibratorfeature hal on the
+ vintf path
 
+MIUI and HyperOS devices register their vibrator HAL as
+android.hardware.vibrator.IVibrator/vibratorfeature instead of
+/default. With remove_hidl_support on, VibratorManagerService uses the
+VINTF path, which only looked for the default instance, so these phones
+did not vibrate. VintfHalVibratorManager falls back to the
+vibratorfeature instance when it is declared, and the vibrator
+suppliers take the instance name. The native path already has the same
+fallback (frameworks/native "MIUI13 devices hide their vibrator HAL").
+
+[24.0: description written for this tree (2026-12-20 cleanup).]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../android/server/vibrator/VintfHalVibrator.java    | 12 +++++++++++-
  .../server/vibrator/VintfHalVibratorManager.java     |  9 +++++++++
@@ -11,11 +23,11 @@ Subject: [PATCH 34/44] vibrator: connect to the miui vibratorfeature hal on
  3 files changed, 30 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/vibrator/VintfHalVibrator.java b/services/core/java/com/android/server/vibrator/VintfHalVibrator.java
-index a8d9224..c749044 100644
+index a8d922415e36..c74904467cdf 100644
 --- a/services/core/java/com/android/server/vibrator/VintfHalVibrator.java
 +++ b/services/core/java/com/android/server/vibrator/VintfHalVibrator.java
 @@ -97,11 +97,21 @@ class VintfHalVibrator {
-
+ 
      /** {@link VintfSupplier} for default {@link IVibrator} service. */
      static final class DefaultVibratorSupplier extends VintfSupplier<IVibrator> {
 +        private final String mInstance;
@@ -35,10 +47,10 @@ index a8d9224..c749044 100644
 -                    IVibrator.DESCRIPTOR + "/default"));
 +                    IVibrator.DESCRIPTOR + "/" + mInstance));
          }
-
+ 
          @NonNull
 diff --git a/services/core/java/com/android/server/vibrator/VintfHalVibratorManager.java b/services/core/java/com/android/server/vibrator/VintfHalVibratorManager.java
-index 6350d05..d0cdc39 100644
+index 6350d05e44c9..d0cdc398035e 100644
 --- a/services/core/java/com/android/server/vibrator/VintfHalVibratorManager.java
 +++ b/services/core/java/com/android/server/vibrator/VintfHalVibratorManager.java
 @@ -70,6 +70,15 @@ class VintfHalVibratorManager {
@@ -58,17 +70,17 @@ index 6350d05..d0cdc39 100644
                  + " Vibrator manager service will proceed without vibrator hardware.");
          return new LegacyHalVibratorManager();
 diff --git a/services/core/jni/com_android_server_vibrator_VibratorManagerService.h b/services/core/jni/com_android_server_vibrator_VibratorManagerService.h
-index b97a79c..49b016f 100644
+index b97a79ccef1b..49b016f15c5b 100644
 --- a/services/core/jni/com_android_server_vibrator_VibratorManagerService.h
 +++ b/services/core/jni/com_android_server_vibrator_VibratorManagerService.h
 @@ -29,6 +29,8 @@
-
+ 
  #include <condition_variable>
  #include <mutex>
 +#include <string>
 +#include <utility>
  #include <vector>
-
+ 
  #include "core_jni_helpers.h"
 @@ -174,12 +176,14 @@ private:
  template <typename I>
@@ -77,7 +89,7 @@ index b97a79c..49b016f 100644
 -    DefaultProvider() = default;
 +    explicit DefaultProvider(std::string instance = "default") : mInstance(std::move(instance)) {}
      virtual ~DefaultProvider() = default;
-
+ 
  private:
 +    const std::string mInstance;
 +
@@ -97,7 +109,7 @@ index b97a79c..49b016f 100644
 +    }
      return nullptr;
  }
-
+ 
 -- 
-2.56.0
+2.47.3
 

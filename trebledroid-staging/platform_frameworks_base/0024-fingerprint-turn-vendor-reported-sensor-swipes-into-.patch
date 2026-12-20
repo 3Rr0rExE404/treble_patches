@@ -1,9 +1,20 @@
-From 1d7da024339b947e584cc72e1fb2d8b78f9149e0 Mon Sep 17 00:00:00 2001
+From e07909115d92ab07a810c9ffa80d7785e1b8ca7e Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Fri, 23 Oct 2026 00:41:48 +0300
-Subject: [PATCH 31/44] fingerprint: turn vendor reported sensor swipes into
- system navigation keys
+Subject: [PATCH] fingerprint: turn vendor reported sensor swipes into system
+ navigation keys
 
+Some fingerprint HALs report swipes on the sensor as vendor acquired
+codes instead of input events. FingerprintNavigation finds the vendor
+backend through the HAL's binder extension, arms the sensor for
+gestures while the swipe setting is on, and injects the reported swipes
+as system navigation keys, so they take the same path as sensors that
+emit those keys through a keylayout. Settings can then offer the swipe
+toggle even when no input device maps the navigation keys.
+
+[24.0: description written for this tree (2026-12-20 cleanup).]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../fingerprint/aidl/AidlResponseHandler.java |   7 +-
  .../aidl/FingerprintNavigation.java           | 193 ++++++++++++++++++
@@ -14,11 +25,11 @@ Subject: [PATCH 31/44] fingerprint: turn vendor reported sensor swipes into
  create mode 100644 services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/SamsungFingerprintNavigation.java
 
 diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
-index df05a181a..86c6890e2 100644
+index ef27457d5114..27fd9bb3524c 100644
 --- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
 +++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
 @@ -133,8 +133,11 @@ public class AidlResponseHandler extends ISessionCallback.Stub {
-
+ 
      @Override
      public void onAcquired(byte info, int vendorCode) {
 -        handleResponse(AcquisitionClient.class, (c) -> c.onAcquired(
@@ -29,11 +40,11 @@ index df05a181a..86c6890e2 100644
 +        }
 +        handleResponse(AcquisitionClient.class, (c) -> c.onAcquired(acquiredInfo, vendorCode));
      }
-
+ 
      /**
 diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintNavigation.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintNavigation.java
 new file mode 100644
-index 000000000..18a7cda8b
+index 000000000000..18a7cda8b8bb
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintNavigation.java
 @@ -0,0 +1,193 @@
@@ -231,13 +242,13 @@ index 000000000..18a7cda8b
 +    }
 +}
 diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
-index e5bbb7467..48a1764b1 100644
+index 72cee5e099cb..7b1495abf753 100644
 --- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
 +++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
-@@ -373,6 +373,12 @@ public class FingerprintProvider implements IBinder.DeathRecipient, ServiceProvi
+@@ -378,6 +378,12 @@ public class FingerprintProvider implements IBinder.DeathRecipient, ServiceProvi
              Slog.e(getTag(), "Unable to linkToDeath", e);
          }
-
+ 
 +        if (!mHalInstanceNameCurrent.contains("virtual") && mFingerprintSensors.size() > 0
 +                && !mFingerprintSensors.valueAt(0).getSensorProperties().isAnyUdfpsType()) {
 +            FingerprintNavigation.attach(mContext, mHandler, mDaemon,
@@ -249,7 +260,7 @@ index e5bbb7467..48a1764b1 100644
              processFingerprintForProfiles(sensorId);
 diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/SamsungFingerprintNavigation.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/SamsungFingerprintNavigation.java
 new file mode 100644
-index 000000000..e7a6a7d29
+index 000000000000..e7a6a7d293ee
 --- /dev/null
 +++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/SamsungFingerprintNavigation.java
 @@ -0,0 +1,68 @@
@@ -322,5 +333,5 @@ index 000000000..e7a6a7d29
 +    }
 +}
 -- 
-2.56.0
+2.47.3
 

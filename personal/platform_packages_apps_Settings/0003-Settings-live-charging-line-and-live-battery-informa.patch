@@ -1,4 +1,4 @@
-From 76e118d65437a72899ee9c87495dbb4c860e58d0 Mon Sep 17 00:00:00 2001
+From 2525ee69ac4f511b3ece61bd1de8b189ce4aa8f5 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 22:43:06 +0100
 Subject: [PATCH] Settings: live charging line and live battery information
@@ -10,7 +10,10 @@ persist.sys.phh.keyguard_charging_details switch (treble app "Live
 charging details", default on). The charge counter and the battery
 current are read every 200 ms on a background thread and the level
 moves between the steps of the counter with the ChargeCounterEstimator
-of SettingsLib, like on the lock screen; the capacity, the voltage, the
+of SettingsLib, like on the lock screen, with charging=true since the
+line shows only while charging, so the level moves from the first
+reading on instead of standing still until the fuel gauge first moves
+its counter (30 s after plug-in on the POCO X7 Pro); the capacity, the voltage, the
 charger type (/sys/class/power_supply/usb/real_type on Xiaomi kernels)
 and the time to full are read once a second. The text changes in place,
 without the fade of a rebound preference. When the battery is full, on
@@ -28,8 +31,10 @@ Battery information page:
 - the cycle count and its footer show wherever the battery reports a
   count: a GSI cannot set config_show_battery_cycle_count for each device
 
+Squashed with:
+- Settings: count the charge right away on the battery page
+
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Change-Id: I4d40abb698bd231bd43ae788660a05f8880095ad
 ---
  res/values-pl/battery_info_live_strings.xml   |  20 ++
  res/values/battery_info_live_strings.xml      |  22 +++
@@ -43,8 +48,8 @@ Change-Id: I4d40abb698bd231bd43ae788660a05f8880095ad
  .../LiveBatteryInfoPreferenceController.java  | 103 +++++++++++
  .../BatteryHeaderTextPreference.java          |  19 ++
  ...BatteryHeaderTextPreferenceController.java |  88 ++++++++-
- .../settings/fuelgauge/LiveChargingLine.java  | 173 ++++++++++++++++++
- 13 files changed, 611 insertions(+), 17 deletions(-)
+ .../settings/fuelgauge/LiveChargingLine.java  | 174 ++++++++++++++++++
+ 13 files changed, 612 insertions(+), 17 deletions(-)
  create mode 100644 res/values-pl/battery_info_live_strings.xml
  create mode 100644 res/values/battery_info_live_strings.xml
  create mode 100644 src/com/android/settings/deviceinfo/batteryinfo/BatteryChargePreferenceController.java
@@ -723,10 +728,10 @@ index a10d9465146..2766f8639ec 100644
  
 diff --git a/src/com/android/settings/fuelgauge/LiveChargingLine.java b/src/com/android/settings/fuelgauge/LiveChargingLine.java
 new file mode 100644
-index 00000000000..67e3f3301ef
+index 00000000000..d38d6572a7e
 --- /dev/null
 +++ b/src/com/android/settings/fuelgauge/LiveChargingLine.java
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,174 @@
 +/*
 + * Copyright (C) 2026 3Rr0rExE404
 + *
@@ -831,7 +836,8 @@ index 00000000000..67e3f3301ef
 +        final long currentUa = batteryManager != null ? batteryManager.getLongProperty(
 +                BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) : Long.MIN_VALUE;
 +        if (chargeUah > 0) {
-+            chargeUah = mEstimator.estimate(chargeUah, currentUa, now);
++            // read() only gets here while the battery status is charging
++            chargeUah = mEstimator.estimate(chargeUah, currentUa, now, true);
 +        }
 +
 +        final String percent = chargeUah > 0 && mFullUah > 0

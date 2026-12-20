@@ -1,15 +1,24 @@
-From 94bce2bf81bc57153273c56d94c710041e3caa16 Mon Sep 17 00:00:00 2001
+From 6a30d6a527d287bf42a0626cae24d205f6166439 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Wed, 28 Oct 2026 14:25:56 +0300
-Subject: [PATCH 38/44] SystemUI: move the keyguard indication text off the
- udfps icon when they overlap
+Subject: [PATCH] SystemUI: move the keyguard indication text off the udfps
+ icon when they overlap
 
+On some phones the under-display fingerprint sensor sits where the lock
+screen indication text (charging status, messages) is drawn. When the
+default position overlaps the sensor, put the text right below the
+sensor if it fits above the navigation bar, and right above it
+otherwise.
+
+[24.0: description written for this tree (2026-12-20 cleanup).]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../sections/DefaultIndicationAreaSection.kt  | 80 +++++++++++++++++--
  1 file changed, 73 insertions(+), 7 deletions(-)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultIndicationAreaSection.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultIndicationAreaSection.kt
-index 5bf56e8de..91c796411 100644
+index 5bf56e8de9a7..91c7964113b5 100644
 --- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultIndicationAreaSection.kt
 +++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/DefaultIndicationAreaSection.kt
 @@ -18,16 +18,21 @@
@@ -131,5 +140,5 @@ index 5bf56e8de..91c796411 100644
          indicationAreaHandle?.dispose()
          constraintLayout.removeView(indicationAreaViewId)
 -- 
-2.56.0
+2.47.3
 

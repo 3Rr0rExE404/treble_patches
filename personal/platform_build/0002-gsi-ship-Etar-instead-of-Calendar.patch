@@ -1,14 +1,21 @@
-From d2e32688efd9e39de6cd8c66336cbe24bff434c2 Mon Sep 17 00:00:00 2001
+From 4749ee056c96442d088c42cfd93905631755e8c2 Mon Sep 17 00:00:00 2001
 From: MisterZtr <andey2004586@gmail.com>
 Date: Wed, 22 Oct 2025 21:46:56 +0300
-Subject: [PATCH 2/4] build-Prefer-Etar-over-Calendar
+Subject: [PATCH] gsi: ship Etar instead of Calendar
 
+Put LineageOS's Etar calendar into the GSI system image in place of the
+AOSP Calendar app.
+
+[24.0: subject and description written for this tree (2026-12-20
+cleanup); the original subject was "build-Prefer-Etar-over-Calendar".]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  target/product/gsi/Android.bp | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/target/product/gsi/Android.bp b/target/product/gsi/Android.bp
-index 2a28747..79974f4 100644
+index 2a28747cfd..79974f4e37 100644
 --- a/target/product/gsi/Android.bp
 +++ b/target/product/gsi/Android.bp
 @@ -193,7 +193,7 @@ android_system_image {
@@ -20,3 +27,6 @@ index 2a28747..79974f4 100644
          "Contacts",
          "DeskClock",
          "Gallery2",
+-- 
+2.47.3
+

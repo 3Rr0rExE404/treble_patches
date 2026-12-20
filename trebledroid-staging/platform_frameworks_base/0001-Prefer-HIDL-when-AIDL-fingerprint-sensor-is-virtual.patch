@@ -1,14 +1,28 @@
-From 7ee1289a6c636026e0dc15efeeae7a353922cb59 Mon Sep 17 00:00:00 2001
+From b3d5e4e3b508300b5e69ab1b39f679f2564a875e Mon Sep 17 00:00:00 2001
 From: TBM13 <mateotrueba@gmail.com>
 Date: Mon, 9 Nov 2026 00:25:30 +0000
-Subject: [PATCH 2/2] Prefer HIDL when AIDL fingerprint sensor is virtual
+Subject: [PATCH] Prefer HIDL when AIDL fingerprint sensor is virtual
 
+Some vendors declare only the virtual AIDL fingerprint HAL (an instance
+named "virtual") next to their real HIDL fingerprint HAL. AuthService
+then registers the virtual sensor and fingerprint does not work. When
+the HIDL HAL is configured and the only AIDL instance is the virtual
+one, register the HIDL sensor instead. persist.sys.phh.virtual_sensors_are_real
+keeps the AIDL sensor.
+
+When the vendor does not provide config_biometric_sensors for
+fingerprint, generate it from the general biometric configuration, or
+from the Android R compatible default, as for the other modalities.
+
+[24.0: description written for this tree (2026-12-20 cleanup).]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../server/biometrics/AuthService.java        | 38 +++++++++++++++++--
  1 file changed, 35 insertions(+), 3 deletions(-)
 
 diff --git a/services/core/java/com/android/server/biometrics/AuthService.java b/services/core/java/com/android/server/biometrics/AuthService.java
-index 8606b64..807a9dc 100644
+index 8606b649be59..807a9dc6d9e2 100644
 --- a/services/core/java/com/android/server/biometrics/AuthService.java
 +++ b/services/core/java/com/android/server/biometrics/AuthService.java
 @@ -1171,8 +1171,25 @@ public class AuthService extends SystemService {
@@ -68,3 +82,6 @@ index 8606b64..807a9dc 100644
                  mFingerprintSensorConfigurations.addAidlSensors(fingerprintAidlInstances);
              } else if (hidlConfigStrings != null && hidlConfigStrings.length > 0) {
                  mFingerprintSensorConfigurations.addHidlSensors(hidlConfigStrings, context);
+-- 
+2.47.3
+

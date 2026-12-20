@@ -1,8 +1,16 @@
-From 70fca3b34a46f0c08170fb2fb43dfe77f0abfbb5 Mon Sep 17 00:00:00 2001
+From 976bf82419bdf2b59b8214eb44c333cb17d11164 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Tue, 27 Oct 2026 16:35:30 +0300
-Subject: [PATCH 3/3] ir: restore the hidl 1.0 interface for legacy vendor hals
+Subject: [PATCH] ir: restore the hidl 1.0 interface for legacy vendor hals
 
+Android 17 removed hardware/interfaces/ir/1.0. Restore it so that the
+HIDL fallback of ConsumerIrService (frameworks/base "ConsumerIrService:
+restore the hidl ir hal fallback") can reach infrared HALs on older
+vendors.
+
+[24.0: description written for this tree (2026-12-20 cleanup).]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  ir/1.0/Android.bp      | 18 ++++++++++++++++++
  ir/1.0/IConsumerIr.hal | 40 ++++++++++++++++++++++++++++++++++++++++
@@ -14,7 +22,7 @@ Subject: [PATCH 3/3] ir: restore the hidl 1.0 interface for legacy vendor hals
 
 diff --git a/ir/1.0/Android.bp b/ir/1.0/Android.bp
 new file mode 100644
-index 0000000..4054144
+index 0000000000..4054144b01
 --- /dev/null
 +++ b/ir/1.0/Android.bp
 @@ -0,0 +1,18 @@
@@ -38,7 +46,7 @@ index 0000000..4054144
 +}
 diff --git a/ir/1.0/IConsumerIr.hal b/ir/1.0/IConsumerIr.hal
 new file mode 100644
-index 0000000..0881dfb
+index 0000000000..0881dfb988
 --- /dev/null
 +++ b/ir/1.0/IConsumerIr.hal
 @@ -0,0 +1,40 @@
@@ -84,7 +92,7 @@ index 0000000..0881dfb
 +};
 diff --git a/ir/1.0/types.hal b/ir/1.0/types.hal
 new file mode 100644
-index 0000000..9c65de6
+index 0000000000..9c65de6a07
 --- /dev/null
 +++ b/ir/1.0/types.hal
 @@ -0,0 +1,24 @@
@@ -113,5 +121,5 @@ index 0000000..9c65de6
 +
 +};
 -- 
-2.43.0
+2.47.3
 

@@ -1,8 +1,19 @@
-From c17f225ff0c8d05fd3292c044933530ae8e4051d Mon Sep 17 00:00:00 2001
+From be1391b486d8d12f2fe33457cd0fff81d856fb8f Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Tue, 27 Oct 2026 16:35:30 +0300
-Subject: [PATCH 33/44] ConsumerIrService: restore the hidl ir hal fallback
+Subject: [PATCH] ConsumerIrService: restore the hidl ir hal fallback
 
+Android 17 dropped the HIDL path of ConsumerIrService, so infrared
+blasters on vendors with android.hardware.ir@1.0 stopped working. When
+no AIDL IR HAL is declared, fall back to the HIDL service again: restore
+the JNI (com_android_server_ConsumerIrService.cpp, registered lazily
+through LazyJniRegistrar) and use it for transmit and for the carrier
+frequencies. Goes with hardware/interfaces "ir: restore the hidl 1.0
+interface for legacy vendor hals".
+
+[24.0: description written for this tree (2026-12-20 cleanup).]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../com/android/server/ConsumerIrService.java | 26 ++++-
  .../server/utils/LazyJniRegistrar.java        |  3 +
@@ -13,20 +24,20 @@ Subject: [PATCH 33/44] ConsumerIrService: restore the hidl ir hal fallback
  create mode 100644 services/core/jni/com_android_server_ConsumerIrService.cpp
 
 diff --git a/services/core/java/com/android/server/ConsumerIrService.java b/services/core/java/com/android/server/ConsumerIrService.java
-index d68c938ed..030265567 100644
+index d68c938edb66..030265567da8 100644
 --- a/services/core/java/com/android/server/ConsumerIrService.java
 +++ b/services/core/java/com/android/server/ConsumerIrService.java
 @@ -30,11 +30,21 @@ import android.os.RemoteException;
  import android.os.ServiceManager;
  import android.util.Slog;
-
+ 
 +import com.android.server.utils.LazyJniRegistrar;
 +
  public class ConsumerIrService extends IConsumerIrService.Stub {
      private static final String TAG = "ConsumerIrService";
-
+ 
      private static final int MAX_XMIT_TIME = 2000000; /* in microseconds */
-
+ 
 +    private static native boolean getHidlHalService();
 +    private static native int halTransmit(int carrierFrequency, int[] pattern);
 +    private static native int[] halGetCarrierFrequencies();
@@ -50,7 +61,7 @@ index d68c938ed..030265567 100644
 +        // Fall back to the HIDL HAL service
 +        return getHidlHalService();
      }
-
+ 
      private void throwIfNoIrEmitter() {
 @@ -100,6 +115,12 @@ public class ConsumerIrService extends IConsumerIrService.Stub {
                  } catch (RemoteException ignore) {
@@ -77,24 +88,24 @@ index d68c938ed..030265567 100644
      }
  }
 diff --git a/services/core/java/com/android/server/utils/LazyJniRegistrar.java b/services/core/java/com/android/server/utils/LazyJniRegistrar.java
-index da25c0cc3..7ad99bcaf 100644
+index da25c0cc388b..7ad99bcaf30c 100644
 --- a/services/core/java/com/android/server/utils/LazyJniRegistrar.java
 +++ b/services/core/java/com/android/server/utils/LazyJniRegistrar.java
 @@ -39,6 +39,9 @@ public final class LazyJniRegistrar {
      // Note: {@link SystemServer#run} loads the native "android_servers" lib, so no need to do so
      // explicitly here. Classes that use this registration must not be initialized before this.
-
+ 
 +    /** Registers native methods for ConsumerIrService. */
 +    public static native void registerConsumerIrService();
 +
      /** Registers native methods for GameManagerService. */
      public static native void registerGameManagerService();
-
+ 
 diff --git a/services/core/jni/Android.bp b/services/core/jni/Android.bp
-index 4a2a813a1..d0ceecfbf 100644
+index 14a6eca8ddbe..167b57bd3ace 100644
 --- a/services/core/jni/Android.bp
 +++ b/services/core/jni/Android.bp
-@@ -183,6 +183,7 @@ cc_defaults {
+@@ -189,6 +189,7 @@ cc_defaults {
          "android.hardware.graphics.bufferqueue@2.0",
          "android.hardware.graphics.common@1.2",
          "android.hardware.input.processor-V1-ndk",
@@ -102,7 +113,7 @@ index 4a2a813a1..d0ceecfbf 100644
          "android.hardware.memtrack-V1-ndk",
          "android.hardware.power.stats@1.0",
          "android.hardware.power.stats-V1-ndk",
-@@ -266,6 +267,7 @@ filegroup {
+@@ -272,6 +273,7 @@ filegroup {
  filegroup {
      name: "lib_lazilyRegisteredServices_native",
      srcs: [
@@ -112,7 +123,7 @@ index 4a2a813a1..d0ceecfbf 100644
          "com_android_server_tv_TvUinputBridge.cpp",
 diff --git a/services/core/jni/com_android_server_ConsumerIrService.cpp b/services/core/jni/com_android_server_ConsumerIrService.cpp
 new file mode 100644
-index 000000000..63daa3503
+index 000000000000..63daa3503bd5
 --- /dev/null
 +++ b/services/core/jni/com_android_server_ConsumerIrService.cpp
 @@ -0,0 +1,97 @@
@@ -214,12 +225,12 @@ index 000000000..63daa3503
 +
 +};
 diff --git a/services/core/jni/com_android_server_utils_LazyJniRegistrar.cpp b/services/core/jni/com_android_server_utils_LazyJniRegistrar.cpp
-index 934b5ee0d..c9c6e00f6 100644
+index 934b5ee0dd9d..c9c6e00f623a 100644
 --- a/services/core/jni/com_android_server_utils_LazyJniRegistrar.cpp
 +++ b/services/core/jni/com_android_server_utils_LazyJniRegistrar.cpp
 @@ -21,6 +21,7 @@
  namespace android {
-
+ 
  // Forward declared per-class registration methods.
 +int register_android_server_ConsumerIrService(JNIEnv* env);
  int register_android_server_app_GameManagerService(JNIEnv* env);
@@ -228,7 +239,7 @@ index 934b5ee0d..c9c6e00f6 100644
 @@ -31,6 +32,10 @@ namespace {
  // registrar implementation. Instead, just update the called methods to take a
  // class arg, and hand those methods to jniRegisterNativeMethods directly.
-
+ 
 +void registerConsumerIrService(JNIEnv* env, jclass) {
 +    register_android_server_ConsumerIrService(env);
 +}
@@ -238,12 +249,12 @@ index 934b5ee0d..c9c6e00f6 100644
  }
 @@ -44,6 +49,7 @@ void registerVpn(JNIEnv* env, jclass) {
  }
-
+ 
  static const JNINativeMethod sJniRegistrarMethods[] = {
 +        {"registerConsumerIrService", "()V", (void*)registerConsumerIrService},
          {"registerGameManagerService", "()V", (void*)registerGameManagerService},
          {"registerTvUinputBridge", "()V", (void*)registerTvUinputBridge},
          {"registerVpn", "()V", (void*)registerVpn},
 -- 
-2.56.0
+2.47.3
 

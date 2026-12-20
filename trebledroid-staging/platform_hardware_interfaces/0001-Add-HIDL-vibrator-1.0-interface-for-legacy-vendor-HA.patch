@@ -1,9 +1,20 @@
-From 3c3962943976f28c815b3d2c6ed3c85a3564966c Mon Sep 17 00:00:00 2001
+From 7026c5d68c3ff073061a77105b1cb3f758d6fe0d Mon Sep 17 00:00:00 2001
 From: doze-off <viniciussadxxx@gmail.com>
 Date: Sat, 28 Nov 2026 07:23:50 +0000
-Subject: [PATCH] Add HIDL vibrator 1.0 interface for legacy vendor HAL 
+Subject: [PATCH] Add HIDL vibrator 1.0 interface for legacy vendor HAL
  compatibility
 
+Android 17 removed hardware/interfaces/vibrator/1.0. The LGE vibrator
+interface in vendor/interfaces (vendor.lge.hardware.vibrator@1.0)
+extends it, and device/phh/treble's vibrator-lge command links that, so
+the GSI does not build without it. Restore the interface and keep it out
+of the check for HIDL interfaces missing from the framework
+compatibility matrices (fcm_exclude), since no matrix lists it. The
+framework itself reaches vibrator HALs only through AIDL.
+
+[24.0: description written for this tree (2026-12-20 cleanup).]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../exclude/fcm_exclude.cpp                   |  1 +
  vibrator/1.0/Android.bp                       | 15 ++++
@@ -15,7 +26,7 @@ Subject: [PATCH] Add HIDL vibrator 1.0 interface for legacy vendor HAL
  create mode 100644 vibrator/1.0/types.hal
 
 diff --git a/compatibility_matrices/exclude/fcm_exclude.cpp b/compatibility_matrices/exclude/fcm_exclude.cpp
-index b24bae5..bc795bc 100644
+index b24bae5aea..bc795bc335 100644
 --- a/compatibility_matrices/exclude/fcm_exclude.cpp
 +++ b/compatibility_matrices/exclude/fcm_exclude.cpp
 @@ -95,6 +95,7 @@ bool ShouldCheckMissingHidlHalsInFcm(const std::string& packageAndVersion) {
@@ -28,7 +39,7 @@ index b24bae5..bc795bc 100644
              "android.hardware.power@1.2",
 diff --git a/vibrator/1.0/Android.bp b/vibrator/1.0/Android.bp
 new file mode 100644
-index 0000000..d6321fb
+index 0000000000..d6321fb163
 --- /dev/null
 +++ b/vibrator/1.0/Android.bp
 @@ -0,0 +1,15 @@
@@ -49,7 +60,7 @@ index 0000000..d6321fb
 +}
 diff --git a/vibrator/1.0/IVibrator.hal b/vibrator/1.0/IVibrator.hal
 new file mode 100644
-index 0000000..757ad0d
+index 0000000000..757ad0d74f
 --- /dev/null
 +++ b/vibrator/1.0/IVibrator.hal
 @@ -0,0 +1,72 @@
@@ -127,7 +138,7 @@ index 0000000..757ad0d
 +};
 diff --git a/vibrator/1.0/types.hal b/vibrator/1.0/types.hal
 new file mode 100644
-index 0000000..a080c07
+index 0000000000..a080c07911
 --- /dev/null
 +++ b/vibrator/1.0/types.hal
 @@ -0,0 +1,48 @@
@@ -180,5 +191,5 @@ index 0000000..a080c07
 +    STRONG
 +};
 -- 
-2.43.0
+2.47.3
 

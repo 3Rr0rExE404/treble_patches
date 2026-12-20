@@ -1,17 +1,17 @@
-From b8803f8b54aabd0a36d6177b1d7b280dd649d4f0 Mon Sep 17 00:00:00 2001
+From 87c483dd8584de4734981f0aebe34525795b4ba9 Mon Sep 17 00:00:00 2001
 From: "Christopher A. Williamson" <contact@chrisaw.io>
 Date: Wed, 22 Apr 2026 11:15:44 +0100
-Subject: [PATCH 13/20] power: deduplicate redundant setPowerMode calls to vendor HAL
+Subject: [PATCH] power: deduplicate redundant setPowerMode calls to vendor HAL
 
 ---
  ...com_android_server_power_PowerManagerService.cpp | 13 +++++++++++++
  1 file changed, 13 insertions(+)
 
 diff --git a/services/core/jni/com_android_server_power_PowerManagerService.cpp b/services/core/jni/com_android_server_power_PowerManagerService.cpp
-index 788f9585f..e2354dbc9 100644
+index 9d5b28cf2c34..d7574fc4358b 100644
 --- a/services/core/jni/com_android_server_power_PowerManagerService.cpp
 +++ b/services/core/jni/com_android_server_power_PowerManagerService.cpp
-@@ -37,6 +37,7 @@
+@@ -38,6 +38,7 @@
  #include <limits.h>
  #include <android-base/properties.h>
  #include <sstream>
@@ -19,8 +19,8 @@ index 788f9585f..e2354dbc9 100644
  #include <unordered_set>
  #include <nativehelper/JNIHelp.h>
  #include <nativehelper/ScopedUtfChars.h>
-@@ -118,6 +119,15 @@ static bool setPowerMode(Mode mode, bool enabled) {
-     if (getBlockedPowerModes().count(modeInt) || sUnsupportedModes.count(mode)) {
+@@ -125,6 +126,15 @@ static bool setPowerMode(Mode mode, bool enabled) {
+         (getBlockedPowerModes().count(modeInt) || sUnsupportedModes.count(mode))) {
          return true;
      }
 +    // deduplicate redundant state transitions.
@@ -35,8 +35,8 @@ index 788f9585f..e2354dbc9 100644
      android::base::Timer t;
      auto result = gPowerHalController.setMode(mode, enabled);
      if (mode == Mode::INTERACTIVE && t.duration() > 20ms) {
-@@ -129,6 +139,9 @@ static bool setPowerMode(Mode mode, bool enabled) {
-         sUnsupportedModes.insert(mode);
+@@ -138,6 +148,9 @@ static bool setPowerMode(Mode mode, bool enabled) {
+         }
          return true;
      }
 +    if (result.isOk()) {
@@ -46,5 +46,5 @@ index 788f9585f..e2354dbc9 100644
  }
  
 -- 
-2.53.0
+2.47.3
 

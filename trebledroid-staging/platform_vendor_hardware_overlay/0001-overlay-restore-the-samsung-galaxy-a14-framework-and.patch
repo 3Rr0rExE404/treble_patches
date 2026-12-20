@@ -1,9 +1,16 @@
-From ac9c7f0db1a18fc848b5e4f8785b7a644efa1c49 Mon Sep 17 00:00:00 2001
+From 6314d47024f3baa79fd879dee6db208658497c71 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Tue, 20 Oct 2026 22:02:08 +0300
-Subject: [PATCH 3/5] overlay: restore the samsung galaxy a14 framework and
+Subject: [PATCH] overlay: restore the samsung galaxy a14 framework and
  systemui overlays
 
+Bring back the framework and SystemUI overlays for the Samsung Galaxy
+A14 (treble-overlay-samsung-a14 and treble-overlay-samsung-a14-systemui),
+applied when ro.vendor.build.fingerprint matches the A14.
+
+[24.0: description written for this tree (2026-12-20 cleanup).]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  Samsung/A14-SystemUI/Android.mk            |   8 ++
  Samsung/A14-SystemUI/AndroidManifest.xml   |  10 ++
@@ -287,10 +294,10 @@ index 0000000..02dd168
 +</device>
 \ No newline at end of file
 diff --git a/overlay.mk b/overlay.mk
-index abc2122..7058c43 100644
+index e07fd8e..9bff6af 100644
 --- a/overlay.mk
 +++ b/overlay.mk
-@@ -240,6 +240,8 @@ PRODUCT_PACKAGES += \
+@@ -238,6 +238,8 @@ PRODUCT_PACKAGES += \
  	treble-overlay-samsung-a02q-systemui \
  	treble-overlay-samsung-a03 \
  	treble-overlay-samsung-a10s \
@@ -300,5 +307,5 @@ index abc2122..7058c43 100644
  	treble-overlay-samsung-a20s \
  	treble-overlay-samsung-a20s-systemui \
 -- 
-2.56.0
+2.47.3
 

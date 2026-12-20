@@ -1,4 +1,4 @@
-From 54d108f7530d79f008429e6b37f65f9c8452b32d Mon Sep 17 00:00:00 2001
+From e02909a47694f084f50ab20cf5344d0d7811afb0 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 22:39:58 +0100
 Subject: [PATCH] SystemUI: count the charge between fuel gauge samples on the
@@ -6,7 +6,9 @@ Subject: [PATCH] SystemUI: count the charge between fuel gauge samples on the
 
 The fuel gauge of the POCO X7 Pro moves the charge counter in steps of
 about 15.6 mAh, one every 5 s at 45 W, so the level with two decimals in
-the live charging details stood still and then jumped by 0.26%.
+the live charging details stood still and then jumped by 0.26%. After
+plug-in it also holds the counter for 30 s (4812000 uAh from 00:59:17 to
+00:59:49, then +29 mAh at once).
 
 Add ChargeCounterEstimator to SettingsLib: between two changes of the
 counter it adds the charge that the present current has put in since
@@ -15,24 +17,37 @@ goes up, and never goes back while charging. The direction comes from
 the counter, because kernels differ in the sign of the current. A pause
 of more than 5 s between two readings starts over from the counter.
 
+estimate() takes a "charging" flag: while the battery status is
+charging and no counter step is known yet, it counts the current from
+the first reading on, for at most 45 s of the present current. The guard
+that keeps the estimate from going back also covers the first counter
+step after that, so a step smaller than the counted charge holds the
+level instead of dropping it. Without the flag it waits for the first
+counter step. The lock screen passes the battery status of its last
+battery update.
+
 The level on the lock screen now moves with every 200 ms tick, by 0.01%
-at 45 W, and meets the counter at each step. Settings can use the same
-estimator for its charging details.
+at 45 W, and meets the counter at each step. Replayed on the rodin
+capture after plug-in: the level moves from 80.89% to 81.48% while the
+counter stands, then holds until the counter catches up, where it used
+to stand at 80.89% for 31 s.
+
+Squashed with:
+- SystemUI: count the charge right away while the battery charges
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Change-Id: I9210e33f25233052c462ef9fcf1d7f286c0b1da8
 ---
- .../fuelgauge/ChargeCounterEstimator.java     | 89 +++++++++++++++++++
- .../KeyguardIndicationController.java         |  8 ++
- 2 files changed, 97 insertions(+)
+ .../fuelgauge/ChargeCounterEstimator.java     | 114 ++++++++++++++++++
+ .../KeyguardIndicationController.java         |  17 ++-
+ 2 files changed, 129 insertions(+), 2 deletions(-)
  create mode 100644 packages/SettingsLib/src/com/android/settingslib/fuelgauge/ChargeCounterEstimator.java
 
 diff --git a/packages/SettingsLib/src/com/android/settingslib/fuelgauge/ChargeCounterEstimator.java b/packages/SettingsLib/src/com/android/settingslib/fuelgauge/ChargeCounterEstimator.java
 new file mode 100644
-index 000000000000..26dacf277a4e
+index 000000000000..de35836d7cbc
 --- /dev/null
 +++ b/packages/SettingsLib/src/com/android/settingslib/fuelgauge/ChargeCounterEstimator.java
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,114 @@
 +/*
 + * Copyright (C) 2026 3Rr0rExE404
 + *
@@ -60,10 +75,17 @@ index 000000000000..26dacf277a4e
 + * charge that the present current has put in since the last change, at most one counter
 + * step, and only while the counter goes up. The estimate does not go back while charging.
 + * A gap of more than {@link #MAX_GAP_MS} between two calls starts over from the counter.
++ *
++ * <p>Right after a start (charger plugged in, screen turned on) no counter step is known yet.
++ * When the caller knows that the battery charges, the current counts from the first reading
++ * on, for at most {@link #MAX_UNSTEPPED_MS}: the POCO X7 Pro holds the counter for 30 s after
++ * the charger is plugged in and then adds the whole charge at once.
 + */
 +public final class ChargeCounterEstimator {
 +    /** Longest time between two calls that still continues the estimate. */
 +    public static final long MAX_GAP_MS = 5000;
++    /** Longest time the current is counted before the counter has changed once. */
++    public static final long MAX_UNSTEPPED_MS = 45_000;
 +
 +    private static final long UNKNOWN = Long.MIN_VALUE;
 +    private static final long MICROAMP_MS_PER_MICROAMP_HOUR = 3_600_000L;
@@ -73,6 +95,7 @@ index 000000000000..26dacf277a4e
 +    private long mStepUah;
 +    private long mLastCallMs = UNKNOWN;
 +    private long mLastEstimateUah = UNKNOWN;
++    private long mLastCapUah;
 +
 +    /** Forgets the readings so far, for example when the charger is unplugged. */
 +    public synchronized void reset() {
@@ -80,6 +103,15 @@ index 000000000000..26dacf277a4e
 +        mStepUah = 0;
 +        mLastCallMs = UNKNOWN;
 +        mLastEstimateUah = UNKNOWN;
++        mLastCapUah = 0;
++    }
++
++    /**
++     * Returns the estimated charge in µAh, counting the current only after the counter has
++     * gone up once. See {@link #estimate(long, long, long, boolean)}.
++     */
++    public synchronized long estimate(long counterUah, long currentUa, long nowMs) {
++        return estimate(counterUah, currentUa, nowMs, false);
 +    }
 +
 +    /**
@@ -93,8 +125,11 @@ index 000000000000..26dacf277a4e
 +     *     the direction comes from the counter
 +     * @param nowMs the time of the readings, from
 +     *     {@link android.os.SystemClock#elapsedRealtime()}
++     * @param charging whether the battery status is charging; then the current also counts
++     *     before the counter has changed for the first time
 +     */
-+    public synchronized long estimate(long counterUah, long currentUa, long nowMs) {
++    public synchronized long estimate(long counterUah, long currentUa, long nowMs,
++            boolean charging) {
 +        if (mLastCallMs == UNKNOWN || nowMs - mLastCallMs > MAX_GAP_MS || nowMs < mLastCallMs) {
 +            reset();
 +        }
@@ -105,25 +140,30 @@ index 000000000000..26dacf277a4e
 +            mCounterUah = counterUah;
 +            mCounterChangeMs = nowMs;
 +        }
-+        if (mStepUah <= 0 || currentUa == UNKNOWN) {
++        if (currentUa == UNKNOWN || mStepUah < 0 || (mStepUah == 0 && !charging)) {
 +            mLastEstimateUah = counterUah;
++            mLastCapUah = 0;
 +            return counterUah;
 +        }
 +
++        final long currentAbsUa = Math.abs(currentUa);
++        final long capUah = mStepUah > 0
++                ? mStepUah : currentAbsUa * MAX_UNSTEPPED_MS / MICROAMP_MS_PER_MICROAMP_HOUR;
 +        final long addedUah =
-+                Math.abs(currentUa) * (nowMs - mCounterChangeMs) / MICROAMP_MS_PER_MICROAMP_HOUR;
-+        long estimate = counterUah + Math.min(addedUah, mStepUah);
-+        // a counter step can come a little early or be a little smaller than the one before
++                currentAbsUa * (nowMs - mCounterChangeMs) / MICROAMP_MS_PER_MICROAMP_HOUR;
++        long estimate = counterUah + Math.min(addedUah, capUah);
++        // a counter step can come a little early or be smaller than the charge counted before
 +        if (mLastEstimateUah != UNKNOWN && estimate < mLastEstimateUah
-+                && mLastEstimateUah - estimate <= mStepUah) {
++                && mLastEstimateUah - estimate <= Math.max(capUah, mLastCapUah)) {
 +            estimate = mLastEstimateUah;
 +        }
 +        mLastEstimateUah = estimate;
++        mLastCapUah = capUah;
 +        return estimate;
 +    }
 +}
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
-index b2031e0e9c91..2299db627a66 100644
+index b2031e0e9c91..271582dc9093 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
 @@ -95,6 +95,7 @@ import com.android.keyguard.TrustGrantFlags;
@@ -134,7 +174,16 @@ index b2031e0e9c91..2299db627a66 100644
  import com.android.systemui.Flags;
  import com.android.systemui.biometrics.AuthController;
  import com.android.systemui.biometrics.FaceHelpMessageDeferral;
-@@ -259,6 +260,9 @@ public class KeyguardIndicationController {
+@@ -238,6 +239,8 @@ public class KeyguardIndicationController {
+     private boolean mIncompatibleCharger;
+     private int mChargingWattage;
+     private int mBatteryLevel = -1;
++    // The battery status is charging: the charge estimate may count the current right away
++    private boolean mBatteryCharging;
+     private boolean mBatteryPresent = true;
+     protected long mChargingTimeRemaining;
+     // Live charging details on the lock screen: exact level, charger type, power and time to
+@@ -259,6 +262,9 @@ public class KeyguardIndicationController {
      private int mChargingVoltageMv = -1;
      private String mChargingEta = "--";
      private String mChargingType = "Wired";
@@ -144,17 +193,48 @@ index b2031e0e9c91..2299db627a66 100644
      // Keep the charging line on the lock screen instead of rotating it with the owner info
      private static final String PROP_CHARGING_PIN = "persist.sys.phh.keyguard_charging_pin";
      private Pair<String, BiometricSourceType> mBiometricErrorMessageToShowOnScreenOn;
-@@ -1392,6 +1396,10 @@ public class KeyguardIndicationController {
+@@ -1347,10 +1353,11 @@ public class KeyguardIndicationController {
+         final int level = mBatteryLevel;
+         final boolean wireless = mPowerPluggedInWireless;
+         final boolean dock = mPowerPluggedInDock;
++        final boolean charging = mBatteryCharging;
+         // A new run (screen on, charger plugged in) starts with fresh slow values
+         final boolean fresh = delayMs == 0;
+         mBackgroundExecutor.executeDelayed(() -> {
+-            final String details = readChargingDetails(level, wireless, dock, fresh);
++            final String details = readChargingDetails(level, wireless, dock, charging, fresh);
+             mExecutor.execute(() -> onChargingDetails(details));
+         }, delayMs);
+     }
+@@ -1376,7 +1383,8 @@ public class KeyguardIndicationController {
+     }
+ 
+     /** Runs on the background executor: binder calls and a sysfs read. */
+-    private String readChargingDetails(int level, boolean wireless, boolean dock, boolean fresh) {
++    private String readChargingDetails(int level, boolean wireless, boolean dock,
++            boolean charging, boolean fresh) {
+         final long now = SystemClock.elapsedRealtime();
+         if (fresh || mChargingSlowReadMs < 0
+                 || now - mChargingSlowReadMs >= CHARGING_DETAILS_SLOW_REFRESH_MS) {
+@@ -1392,6 +1400,10 @@ public class KeyguardIndicationController {
          final long currentUa = batteryManager != null ? batteryManager.getLongProperty(
                  BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) : Long.MIN_VALUE;
  
 +        if (chargeUah > 0) {
-+            chargeUah = mChargeEstimator.estimate(chargeUah, currentUa, now);
++            chargeUah = mChargeEstimator.estimate(chargeUah, currentUa, now, charging);
 +        }
 +
          final String percent = chargeUah > 0 && mChargingFullUah > 0
                  ? String.format(Locale.US, "%.2f%%",
                          Math.min(100.0, chargeUah * 100.0 / mChargingFullUah))
+@@ -1582,6 +1594,7 @@ public class KeyguardIndicationController {
+             mChargingSpeed = status.getChargingSpeed(mContext);
+             mChargingStatus = status.chargingStatus;
+             mBatteryLevel = status.level;
++            mBatteryCharging = status.status == BatteryManager.BATTERY_STATUS_CHARGING;
+             mBatteryPresent = status.present;
+             mBatteryDefender = isBatteryDefender(status);
+             mBatteryDead = status.isDead();
 -- 
 2.47.3
 

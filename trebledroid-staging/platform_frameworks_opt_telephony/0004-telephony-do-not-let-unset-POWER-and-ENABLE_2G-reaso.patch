@@ -1,18 +1,31 @@
-From c3199daafd144e5f30c5acbad87507151f81cf9c Mon Sep 17 00:00:00 2001
+From a4ce5ae186c7df61aed1bd8ef30927700f599827 Mon Sep 17 00:00:00 2001
 From: doze-off <viniciussadxxx@gmail.com>
 Date: Fri, 20 Nov 2026 19:08:32 +0000
-Subject: [PATCH] telephony: Do not restrict LTE for unset POWER allowed
- network types
+Subject: [PATCH] telephony: do not let unset POWER and ENABLE_2G reasons
+ restrict LTE
 
+The allowed network types are the intersection of all reasons. A reason
+that was never set falls back to the network types of
+ro.telephony.default_network (RILConstants.PREFERRED_NETWORK_MODE). For
+POWER and ENABLE_2G, which only restrict, that default drops LTE and
+LTE_CA on devices whose vendor default network mode lacks them, although
+nothing asked for a restriction.
+
+When POWER or ENABLE_2G has not been set, allow every network type.
+
+Squashed with:
+- telephony: Do not restrict LTE for unset ENABLE_2G allowed network types
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- .../com/android/internal/telephony/Phone.java    | 16 +++++++++++++---
- 1 file changed, 13 insertions(+), 3 deletions(-)
+ .../com/android/internal/telephony/Phone.java  | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
 
 diff --git a/src/java/com/android/internal/telephony/Phone.java b/src/java/com/android/internal/telephony/Phone.java
-index bdb5c3b..586f011 100644
+index 9c2112dccc..ffb4ee0816 100644
 --- a/src/java/com/android/internal/telephony/Phone.java
 +++ b/src/java/com/android/internal/telephony/Phone.java
-@@ -2413,8 +2413,16 @@ public abstract class Phone extends Handler implements PhoneInternalInterface {
+@@ -2413,8 +2413,18 @@ public abstract class Phone extends Handler implements PhoneInternalInterface {
      public @TelephonyManager.NetworkTypeBitMask long getAllowedNetworkTypes(
              @TelephonyManager.AllowedNetworkTypesReason int reason) {
          long allowedNetworkTypes;
@@ -20,9 +33,11 @@ index bdb5c3b..586f011 100644
 -                RILConstants.PREFERRED_NETWORK_MODE);
 +        long defaultAllowedNetworkTypes;
 +
-+        if (reason == TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_POWER) {
-+            // POWER is only a restriction reason. If it has not been explicitly
-+            // configured, it must not restrict any radio access technology.
++        if (reason == TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_POWER
++                || reason == TelephonyManager.ALLOWED_NETWORK_TYPES_REASON_ENABLE_2G) {
++            // POWER and ENABLE_2G are restriction reasons. If they have not been
++            // explicitly configured, they must not restrict any radio access
++            // technology, including LTE/LTE_CA.
 +            defaultAllowedNetworkTypes = TelephonyManager.getAllNetworkTypesBitmask();
 +        } else {
 +            defaultAllowedNetworkTypes = RadioAccessFamily.getRafFromNetworkType(
@@ -31,7 +46,7 @@ index bdb5c3b..586f011 100644
  
          if (!TelephonyManager.isValidAllowedNetworkTypesReason(reason)) {
              throw new IllegalArgumentException("AllowedNetworkTypes NumberFormat exception");
-@@ -2425,17 +2433,19 @@ public abstract class Phone extends Handler implements PhoneInternalInterface {
+@@ -2425,17 +2435,19 @@ public abstract class Phone extends Handler implements PhoneInternalInterface {
                      reason,
                      defaultAllowedNetworkTypes);
          }
@@ -53,5 +68,5 @@ index bdb5c3b..586f011 100644
       * Loads the allowed network type from subscription database.
       */
 -- 
-2.43.0
+2.47.3
 

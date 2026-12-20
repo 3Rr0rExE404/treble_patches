@@ -1,0 +1,189 @@
+From 77b76b2d56b58ba5c2d589cfabdb0023321ea1dd Mon Sep 17 00:00:00 2001
+From: "Christopher A. Williamson" <contact@chrisaw.io>
+Date: Sun, 21 Jun 2026 23:58:54 +0100
+Subject: [PATCH] treble_app: keep the process alive for the device listeners
+
+Device-specific sensor listeners (e.g. Motorola chop-chop flashlight,
+handwave/pocket doze) are registered from the treble_app process. As a
+plain cached process it gets frozen while the screen is off, and the
+gestures stop working until the treble settings are opened again.
+
+android:persistent sat on <manifest>, where it does nothing, so the app
+never got FLAG_PERSISTENT. Put it on <application>: ActivityManager then
+gives the process in the system user the persistent oom adj, so it is
+never cached or frozen. Where that does not apply (not a persistent
+system app, or not the system user, since android:persistent covers only
+user 0), EntryService runs as a foreground service with a low-importance
+ongoing notification, started with startForegroundServiceAsUser from the
+boot receiver. The notification channel left by the builds that always
+went foreground is dropped.
+
+The foreground service declares foregroundServiceType="connectedDevice"
+with the FOREGROUND_SERVICE_CONNECTED_DEVICE and CHANGE_WIFI_STATE
+permissions. Android 16 enforces the foreground service type for the
+system shared uid (the FGS_TYPE_NONE compat change is evaluated against
+the platform targetSdk, not the app's targetSdk 33), so a typeless
+startForeground throws MissingForegroundServiceTypeException and crashes
+the app in a loop. connectedDevice is valid for SDK 33, its policy is
+never disabled, and the platform-signed system uid meets its permission
+gate through the auto-granted CHANGE_WIFI_STATE.
+
+Squashed with:
+- treble_app: make the app persistent and go foreground only without it
+
+[24.0: RestlessOS hides the notification with a frameworks/base patch
+that this tree does not carry; here it shows only where the foreground
+service is needed.]
+
+Co-authored-by: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/src/main/AndroidManifest.xml              | 15 +++---
+ .../java/me/phh/treble/app/EntryService.kt    | 53 ++++++++++++++++++-
+ 2 files changed, 61 insertions(+), 7 deletions(-)
+
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index c717d06..3821ef8 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -1,23 +1,26 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+     xmlns:tools="http://schemas.android.com/tools"
+-    android:persistent="true"
+     android:sharedUserId="android.uid.system">
+ 
+ 
+-    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
+-    <uses-permission android:name="android.permission.DIAGNOSTIC" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
++    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
++    <uses-permission android:name="android.permission.DIAGNOSTIC" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+     <uses-permission android:name="android.permission.INSTALL_PACKAGES" />
++    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
++    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+-
++    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+     <uses-permission android:name="android.permission.VIBRATE" />
+ 
+     <application
+         android:allowBackup="true"
+         android:icon="@drawable/ic_settings"
+         android:label="@string/app_name"
++        android:persistent="true"
+         android:supportsRtl="true"
+         tools:ignore="GoogleAppIndexingWarning">
+ 
+@@ -27,7 +30,7 @@
+         <uses-library android:name="vendor.qti.hardware.radio.am.V1_0" android:required="false"/>
+         <uses-library android:name="vendor.qti.qcril.am.V1_0" android:required="false"/>
+ 
+-        <service android:name=".EntryService" />
++        <service android:name=".EntryService" android:foregroundServiceType="connectedDevice" />
+         <service android:name=".NubiaAutoFanControlService" />
+ 
+         <service
+diff --git a/app/src/main/java/me/phh/treble/app/EntryService.kt b/app/src/main/java/me/phh/treble/app/EntryService.kt
+index d15d054..93a3d02 100644
+--- a/app/src/main/java/me/phh/treble/app/EntryService.kt
++++ b/app/src/main/java/me/phh/treble/app/EntryService.kt
+@@ -1,16 +1,21 @@
+ package me.phh.treble.app
+ 
++import android.app.Notification
++import android.app.NotificationChannel
++import android.app.NotificationManager
+ import android.app.Service
+ import android.content.BroadcastReceiver
+ import android.content.Context
+ import android.content.ComponentName
+ import android.content.Intent
++import android.content.pm.ApplicationInfo
+ import android.content.pm.PackageManager
+ import android.net.ConnectivityManager
+ import android.net.Network
+ import android.net.NetworkCapabilities
+ import android.net.NetworkRequest
+ import android.os.IBinder
++import android.os.Process
+ import android.os.UserHandle
+ import android.os.SystemProperties
+ import android.util.Log
+@@ -20,6 +25,18 @@ import kotlin.concurrent.thread
+ class EntryService: Service() {
+     companion object {
+         var service: EntryService? = null
++        private const val CHANNEL_ID = "phh_treble_entry"
++        private const val NOTIF_ID = 1
++
++        // ActivityManager gives a persistent system app running in the system user the
++        // persistent oom adj (ProcessList.newProcessRecordLocked), so that process is never
++        // cached and the app freezer never touches it. Only go foreground, with its ongoing
++        // notification, where that protection does not apply.
++        fun needsForeground(context: Context): Boolean {
++            val persistent = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_PERSISTENT
++            return (context.applicationInfo.flags and persistent) != persistent ||
++                Process.myUserHandle() != UserHandle.SYSTEM
++        }
+     }
+     override fun onBind(intent: Intent): IBinder? {
+         return null
+@@ -33,8 +50,37 @@ class EntryService: Service() {
+         }
+     }
+ 
++    // run as a freezer-exempt foreground service so that device-specific
++    // sensor listeners (e.g. motorola chop-chop flashlight, handwave/pocket
++    // doze) keep firing while the screen is off and the app is backgrounded.
++    // without this the android app freezer suspends the whole process and the
++    // gestures stop working until the user opens treble settings again.
++    // only used where needsForeground() finds no persistent protection.
++    private fun startForegroundNotif() {
++        val nm = getSystemService(NotificationManager::class.java)
++        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
++            nm.createNotificationChannel(NotificationChannel(
++                CHANNEL_ID,
++                getString(R.string.app_name),
++                NotificationManager.IMPORTANCE_LOW
++            ))
++        }
++        val notif = Notification.Builder(this, CHANNEL_ID)
++            .setContentTitle(getString(R.string.app_name))
++            .setSmallIcon(R.drawable.ic_settings)
++            .setOngoing(true)
++            .build()
++        startForeground(NOTIF_ID, notif)
++    }
++
+     override fun onCreate() {
+         service = this
++        if (needsForeground(this)) {
++            startForegroundNotif()
++        } else {
++            // drop the empty channel left by builds that always went foreground
++            getSystemService(NotificationManager::class.java).deleteNotificationChannel(CHANNEL_ID)
++        }
+ 
+         thread {
+             tryC { Tools.startup(this) }
+@@ -89,7 +135,12 @@ class Starter: BroadcastReceiver() {
+             Intent.ACTION_BOOT_COMPLETED,
+             Intent.ACTION_MY_PACKAGE_REPLACED,
+             Intent.ACTION_LOCKED_BOOT_COMPLETED -> {
+-                context.startServiceAsUser(Intent(context, EntryService::class.java), UserHandle.SYSTEM)
++                val intent = Intent(context, EntryService::class.java)
++                if (EntryService.needsForeground(context)) {
++                    context.startForegroundServiceAsUser(intent, UserHandle.SYSTEM)
++                } else {
++                    context.startServiceAsUser(intent, UserHandle.SYSTEM)
++                }
+             }
+         }
+     }
+-- 
+2.47.3
+

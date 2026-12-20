@@ -1,14 +1,24 @@
-From 981fb2de088b19fdb5e4f47439449695d6c49e67 Mon Sep 17 00:00:00 2001
+From f1dd0cb7d516c504a447d1eda34185dbd0ef845a Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Fri, 16 Oct 2026 00:49:31 +0300
-Subject: [PATCH 3/3] Nl80211Native: retry one-shot scans without random MAC when the kernel rejects it
+Subject: [PATCH] Nl80211Native: retry one-shot scans without random MAC when
+ the kernel rejects it
 
+Legacy cfg80211 kernels (4.4) answer NL80211_SCAN_FLAG_RANDOM_ADDR with
+EOPNOTSUPP on some qcacld wiphys, so every one-shot scan failed and no
+networks showed up. When a scan with a random MAC fails, retry it once
+without the flag; if that works, remember it for the interface and
+scan without a random MAC from then on.
+
+[24.0: description written for this tree (2026-12-20 cleanup).]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../server/wifi/nl80211/Nl80211Native.java    | 19 +++++++++++++++++--
  1 file changed, 17 insertions(+), 2 deletions(-)
 
 diff --git a/service/java/com/android/server/wifi/nl80211/Nl80211Native.java b/service/java/com/android/server/wifi/nl80211/Nl80211Native.java
-index 663c40d..d8e4e83 100644
+index 663c40da35..d8e4e83936 100644
 --- a/service/java/com/android/server/wifi/nl80211/Nl80211Native.java
 +++ b/service/java/com/android/server/wifi/nl80211/Nl80211Native.java
 @@ -129,6 +129,7 @@ public class Nl80211Native {
@@ -59,5 +69,5 @@ index 663c40d..d8e4e83 100644
              boolean requestSchedScanRelativeRssi = wiphyFeatures.supportsExtSchedScanRelativeRssi;
  
 -- 
-2.50.1 (Apple Git-155)
+2.47.3
 
