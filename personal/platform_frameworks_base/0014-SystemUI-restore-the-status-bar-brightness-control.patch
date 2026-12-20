@@ -1,0 +1,303 @@
+From 460e216fb06c4be6c55370b2222876044f2915d8 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 18:44:24 +0100
+Subject: [PATCH] SystemUI: restore the status bar brightness control
+
+Sliding a finger sideways along the status bar sets the brightness: the
+left edge of the screen is the minimum, the right edge the maximum, with
+some padding on both sides. Touching or holding the status bar does
+nothing by itself, and a downward swipe still opens the shade. It works
+on the collapsed status bar and on the lock screen, so the screen can be
+brightened in sunlight before entering the PIN. The brightness is set
+like the quick settings slider sets it: temporarily while the finger
+moves and for good when it lifts.
+
+LineageOS dropped the feature with Android 13 QPR2. The gesture follows
+the CyanogenMod/LineageOS implementation (absolute position, sideways
+movement before it takes over); the lock screen part follows crDroid.
+
+The treble app turns it off with persist.sys.phh.status_bar_brightness_control
+and turns off the Android 17 shade expansion on a status bar long press
+with persist.sys.phh.status_bar_long_press_expand. Both are read at every
+touch. The brightness control defaults to on and the long press expansion
+to off, so that holding the status bar does nothing until the finger
+slides. With the long press expansion on, a long press that expands the
+shade ends the brightness gesture.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../NotificationPanelViewController.java      |  55 +++++++
+ .../shade/StatusBarBrightnessControl.java     | 153 ++++++++++++++++++
+ 2 files changed, 208 insertions(+)
+ create mode 100644 packages/SystemUI/src/com/android/systemui/shade/StatusBarBrightnessControl.java
+
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java b/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java
+index 90f9eeb1868e..dfbbcc9fe50e 100644
+--- a/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java
++++ b/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java
+@@ -67,6 +67,7 @@ import android.os.Build;
+ import android.os.Bundle;
+ import android.os.Handler;
+ import android.os.PowerManager;
++import android.os.SystemProperties;
+ import android.os.Trace;
+ import android.util.IndentingPrintWriter;
+ import android.util.Log;
+@@ -267,6 +268,15 @@ public final class NotificationPanelViewController implements
+     private static final Rect EMPTY_RECT = new Rect();
+     //TODO(b/394977231) delete this temporary workaround used only by tests
+     private static final boolean DISABLE_LONG_PRESS_EXPAND = Build.HARDWARE.equals("cutf_cvm");
++    /**
++     * Treble app switches, read at every touch so that a change applies at once. The brightness
++     * control is on by default, the long press expansion off, so that holding the status bar
++     * does nothing until the finger slides.
++     */
++    private static final String PROP_STATUS_BAR_BRIGHTNESS_CONTROL =
++            "persist.sys.phh.status_bar_brightness_control";
++    private static final String PROP_STATUS_BAR_LONG_PRESS_EXPAND =
++            "persist.sys.phh.status_bar_long_press_expand";
+     /**
+      * Whether the Shade should animate to reflect Back gesture progress.
+      * To minimize latency at runtime, we cache this, else we'd be reading it every time
+@@ -343,6 +353,7 @@ public final class NotificationPanelViewController implements
+ 
+     private long mDownTime;
+     private long mStatusBarLongPressDowntime = -1L;
++    private StatusBarBrightnessControl mStatusBarBrightnessControl;
+     private boolean mTouchSlopExceededBeforeDown;
+     private float mOverExpansion;
+     private CentralSurfaces mCentralSurfaces;
+@@ -2329,6 +2340,10 @@ public final class NotificationPanelViewController implements
+     @Deprecated
+     public void onStatusBarLongPress(MotionEvent event) {
+         Log.i(TAG, "Status Bar was long pressed.");
++        if (!SystemProperties.getBoolean(PROP_STATUS_BAR_LONG_PRESS_EXPAND, false)) {
++            mShadeLog.d("Status Bar long press expansion is off (treble app switch).");
++            return;
++        }
+         if (mTouchDisabled) {
+             mShadeLog.d("Touch disabled. Long press expansion ignored.");
+             return;
+@@ -2342,6 +2357,10 @@ public final class NotificationPanelViewController implements
+             Log.i(TAG, "Ignoring status Bar long press on virtualized test device.");
+             return;
+         }
++        if (mStatusBarBrightnessControl != null) {
++            // The rest of this touch is ignored, so it cannot set the brightness either.
++            mStatusBarBrightnessControl.cancel();
++        }
+         mStatusBarLongPressDowntime = event.getDownTime();
+         if (isTracking()) {
+             onTrackingStopped(true);
+@@ -4074,6 +4093,9 @@ public final class NotificationPanelViewController implements
+                 mShadeLog.d("Touch has same down time as Status Bar long press. Ignoring.");
+                 return false;
+             }
++            if (handleStatusBarBrightnessControl(event, handled)) {
++                return true;
++            }
+             if (!mHeadsUpTouchHelper.isTrackingHeadsUp() && mQsController.handleTouch(
+                     event, isFullyCollapsed(), isShadeOrQsHeightAnimationRunning())) {
+                 if (event.getActionMasked() != MotionEvent.ACTION_MOVE) {
+@@ -4100,6 +4122,39 @@ public final class NotificationPanelViewController implements
+                     && isInGestureNavHomeHandleArea(event.getY());
+         }
+ 
++        /**
++         * Status bar brightness control, on the collapsed status bar and on the lock screen.
++         * Returns true when the touch sets the brightness; the shade does not get it then.
++         */
++        private boolean handleStatusBarBrightnessControl(MotionEvent event, boolean handled) {
++            if (mStatusBarBrightnessControl == null) {
++                mStatusBarBrightnessControl = new StatusBarBrightnessControl(mView.getContext());
++            }
++            final StatusBarBrightnessControl control = mStatusBarBrightnessControl;
++            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
++                // A new touch ends one whose up event got lost.
++                control.finish();
++                if (!handled && !mDozing && event.getY() < mStatusBarMinHeight
++                        && ((mBarState == SHADE && isFullyCollapsed()) || mBarState == KEYGUARD)
++                        && SystemProperties.getBoolean(PROP_STATUS_BAR_BRIGHTNESS_CONTROL, true)) {
++                    control.onDown(event);
++                }
++                return false;
++            }
++            final boolean wasEngaged = control.isEngaged();
++            final boolean engaged = control.onTouch(event, mCentralSurfaces.getDisplayWidth());
++            if (engaged && !wasEngaged) {
++                // The touch sets the brightness from now on: end what QS and the shade started.
++                final MotionEvent cancel = MotionEvent.obtain(event);
++                cancel.setAction(MotionEvent.ACTION_CANCEL);
++                mQsController.handleTouch(cancel, isFullyCollapsed(),
++                        isShadeOrQsHeightAnimationRunning());
++                handleTouch(cancel);
++                cancel.recycle();
++            }
++            return engaged;
++        }
++
+         private boolean handleTouch(MotionEvent event) {
+             if (mInstantExpanding) {
+                 mShadeLog.logMotionEvent(event,
+diff --git a/packages/SystemUI/src/com/android/systemui/shade/StatusBarBrightnessControl.java b/packages/SystemUI/src/com/android/systemui/shade/StatusBarBrightnessControl.java
+new file mode 100644
+index 000000000000..adf84fb19a28
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/shade/StatusBarBrightnessControl.java
+@@ -0,0 +1,153 @@
++/*
++ * SPDX-FileCopyrightText: 2013-2016 The CyanogenMod Project
++ * SPDX-FileCopyrightText: The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.systemui.shade;
++
++import static com.android.settingslib.display.BrightnessUtils.GAMMA_SPACE_MAX;
++import static com.android.settingslib.display.BrightnessUtils.GAMMA_SPACE_MIN;
++import static com.android.settingslib.display.BrightnessUtils.convertGammaToLinearFloat;
++
++import android.content.Context;
++import android.hardware.display.BrightnessInfo;
++import android.hardware.display.DisplayManager;
++import android.os.PowerManager;
++import android.view.Display;
++import android.view.MotionEvent;
++import android.view.ViewConfiguration;
++
++/**
++ * Status bar brightness control.
++ *
++ * Touching or holding the status bar does nothing by itself. Once the finger slides sideways,
++ * the gesture takes over and the brightness follows the finger across the screen: the left
++ * edge is the minimum and the right edge the maximum. A vertical slide is left to the shade.
++ * The brightness is set like the quick settings slider does it: temporarily while the finger
++ * moves and for good when it lifts.
++ */
++final class StatusBarBrightnessControl {
++
++    // Padding on both sides of the screen, so that the minimum and maximum are easy to reach.
++    private static final float PADDING = 0.15f;
++    // Mostly sideways moves needed before the gesture takes over.
++    private static final int LINGER_THRESHOLD = 20;
++
++    private final Context mContext;
++    private final DisplayManager mDisplayManager;
++    private final int mTouchSlop;
++
++    private boolean mTracking;
++    private boolean mEngaged;
++    private boolean mChanged;
++    private int mLinger;
++    private float mInitialX;
++    private float mInitialY;
++    private int mDisplayId;
++    private float mMinimum;
++    private float mMaximum;
++    private float mBrightness;
++
++    StatusBarBrightnessControl(Context context) {
++        mContext = context;
++        mDisplayManager = context.getSystemService(DisplayManager.class);
++        mTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
++    }
++
++    /** Whether the current touch sets the brightness. */
++    boolean isEngaged() {
++        return mEngaged;
++    }
++
++    /** Starts watching a touch that went down on the status bar. */
++    void onDown(MotionEvent event) {
++        cancel();
++        mTracking = mDisplayManager != null;
++        mInitialX = event.getRawX();
++        mInitialY = event.getRawY();
++    }
++
++    /**
++     * Handles the rest of a touch that {@link #onDown} started. Returns true when the touch
++     * sets the brightness; from then on the caller sends the whole touch here and keeps it from
++     * the shade.
++     */
++    boolean onTouch(MotionEvent event, float displayWidth) {
++        final int action = event.getActionMasked();
++        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
++            final boolean engaged = mEngaged;
++            finish();
++            return engaged;
++        }
++        if (action != MotionEvent.ACTION_MOVE) {
++            return mEngaged;
++        }
++        final float x = event.getRawX();
++        if (mEngaged) {
++            adjust(x, displayWidth);
++            return true;
++        }
++        if (!mTracking) {
++            return false;
++        }
++        final float xDiff = Math.abs(x - mInitialX);
++        final float yDiff = Math.abs(event.getRawY() - mInitialY);
++        if (yDiff > mTouchSlop && yDiff > xDiff) {
++            // A vertical slide belongs to the shade.
++            mTracking = false;
++            return false;
++        }
++        if (xDiff > yDiff) {
++            mLinger++;
++        }
++        if (mLinger > LINGER_THRESHOLD && xDiff > mTouchSlop) {
++            engage();
++            adjust(x, displayWidth);
++            return true;
++        }
++        return false;
++    }
++
++    /** Ends the gesture and keeps the brightness it set. */
++    void finish() {
++        if (mEngaged && mChanged) {
++            mDisplayManager.setBrightness(mDisplayId, mBrightness);
++        }
++        cancel();
++    }
++
++    /** Forgets the current touch. */
++    void cancel() {
++        mTracking = false;
++        mEngaged = false;
++        mChanged = false;
++        mLinger = 0;
++    }
++
++    private void engage() {
++        mEngaged = true;
++        mDisplayId = mContext.getDisplayId();
++        final Display display = mDisplayManager.getDisplay(mDisplayId);
++        final BrightnessInfo info = display != null ? display.getBrightnessInfo() : null;
++        mMinimum = info != null ? info.brightnessMinimum : PowerManager.BRIGHTNESS_MIN;
++        mMaximum = info != null ? info.brightnessMaximum : PowerManager.BRIGHTNESS_MAX;
++    }
++
++    private void adjust(float x, float displayWidth) {
++        if (displayWidth <= 0) {
++            displayWidth = mContext.getResources().getDisplayMetrics().widthPixels;
++        }
++        final float raw = x / displayWidth;
++        final float padded = Math.min(1f - PADDING, Math.max(PADDING, raw));
++        final float value = (padded - PADDING) / (1f - 2f * PADDING);
++        final int gamma = Math.round(GAMMA_SPACE_MIN + value * (GAMMA_SPACE_MAX - GAMMA_SPACE_MIN));
++        final float brightness = convertGammaToLinearFloat(gamma, mMinimum, mMaximum);
++        if (mChanged && brightness == mBrightness) {
++            return;
++        }
++        mBrightness = brightness;
++        mChanged = true;
++        mDisplayManager.setTemporaryBrightness(mDisplayId, brightness);
++    }
++}
+-- 
+2.47.3
+

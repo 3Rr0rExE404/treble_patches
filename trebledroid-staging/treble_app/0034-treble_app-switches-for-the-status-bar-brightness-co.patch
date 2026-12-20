@@ -1,0 +1,91 @@
+From 28ab869db581d33747b6bf5fa18945dd2b67f00f Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 18:45:49 +0100
+Subject: [PATCH] treble_app: switches for the status bar brightness control
+ and long press
+
+Misc > User interface gets two switches:
+- "Status bar brightness control" (persist.sys.phh.status_bar_brightness_control):
+  sliding a finger sideways along the status bar sets the brightness,
+  also on the lock screen; on by default
+- "Long press the status bar to open the shade"
+  (persist.sys.phh.status_bar_long_press_expand): the Android 17 long
+  press expansion; off by default, so the status bar can be grabbed and
+  only then slid for the brightness
+
+SystemUI reads both at every touch, so a change applies at once.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/src/main/java/me/phh/treble/app/Misc.kt         | 12 ++++++++++++
+ app/src/main/java/me/phh/treble/app/MiscSettings.kt |  2 ++
+ app/src/main/res/xml/pref_misc.xml                  | 10 ++++++++++
+ 3 files changed, 24 insertions(+)
+
+diff --git a/app/src/main/java/me/phh/treble/app/Misc.kt b/app/src/main/java/me/phh/treble/app/Misc.kt
+index fcc20b7..a07d905 100644
+--- a/app/src/main/java/me/phh/treble/app/Misc.kt
++++ b/app/src/main/java/me/phh/treble/app/Misc.kt
+@@ -472,6 +472,16 @@ object Misc: EntryStartup {
+                 val value = sp.getBoolean(key, true)
+                 SystemProperties.set("persist.sys.phh.keyguard_charging_pin", if (value) "true" else "false")
+             }
++            MiscSettings.statusBarBrightnessControl -> {
++                // SystemUI reads it at every touch, so it applies at once
++                val value = sp.getBoolean(key, true)
++                SystemProperties.set("persist.sys.phh.status_bar_brightness_control", if (value) "true" else "false")
++            }
++            MiscSettings.statusBarLongPressExpand -> {
++                // SystemUI reads it at every status bar long press, so it applies at once
++                val value = sp.getBoolean(key, false)
++                SystemProperties.set("persist.sys.phh.status_bar_long_press_expand", if (value) "true" else "false")
++            }
+         }
+     }
+ 
+@@ -495,6 +505,8 @@ object Misc: EntryStartup {
+         sp.edit().putBoolean(MiscSettings.keyguardChargingDetails, SystemProperties.getBoolean("persist.sys.phh.keyguard_charging_details", true)).apply()
+         sp.edit().putBoolean(MiscSettings.mtkCallVolume, SystemProperties.getBoolean("persist.sys.phh.mtk_call_volume", true)).apply()
+         sp.edit().putBoolean(MiscSettings.keyguardChargingPin, SystemProperties.getBoolean("persist.sys.phh.keyguard_charging_pin", true)).apply()
++        sp.edit().putBoolean(MiscSettings.statusBarBrightnessControl, SystemProperties.getBoolean("persist.sys.phh.status_bar_brightness_control", true)).apply()
++        sp.edit().putBoolean(MiscSettings.statusBarLongPressExpand, SystemProperties.getBoolean("persist.sys.phh.status_bar_long_press_expand", false)).apply()
+         sp.edit().putBoolean(MiscSettings.trustPhhKey, SystemProperties.getBoolean("persist.sys.phh.trust_phh_key", true)).apply()
+         sp.edit().putBoolean(MiscSettings.trustLangsdorffKey, SystemProperties.getBoolean("persist.sys.phh.trust_langsdorff_key", true)).apply()
+         spListener.onSharedPreferenceChanged(sp, MiscSettings.headsetFix)
+diff --git a/app/src/main/java/me/phh/treble/app/MiscSettings.kt b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
+index 1347dd1..9b9ccec 100644
+--- a/app/src/main/java/me/phh/treble/app/MiscSettings.kt
++++ b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
+@@ -68,6 +68,8 @@ object MiscSettings : Settings {
+     val bpfSpoofKernelVersion = "key_misc_bpf_spoof_kernel_version"
+     val keyguardChargingDetails = "key_misc_keyguard_charging_details"
+     val keyguardChargingPin = "key_misc_keyguard_charging_pin"
++    val statusBarBrightnessControl = "key_misc_status_bar_brightness_control"
++    val statusBarLongPressExpand = "key_misc_status_bar_long_press_expand"
+     val mtkCallVolume = "key_misc_mtk_call_volume"
+     val grapheneosConnectivityCheck = "key_misc_grapheneos_connectivity_check"
+     val ntpPool = "key_misc_ntp_pool"
+diff --git a/app/src/main/res/xml/pref_misc.xml b/app/src/main/res/xml/pref_misc.xml
+index f13a1f2..04bffcb 100644
+--- a/app/src/main/res/xml/pref_misc.xml
++++ b/app/src/main/res/xml/pref_misc.xml
+@@ -120,6 +120,16 @@
+             android:key="key_misc_keyguard_charging_pin"
+             android:title="Keep the charging status on the lock screen"
+             android:summary="While charging, show the charging line all the time instead of rotating it with the lock screen message. Fingerprint and other short messages still show for a moment" />
++        <SwitchPreference
++            android:defaultValue="true"
++            android:key="key_misc_status_bar_brightness_control"
++            android:title="Status bar brightness control"
++            android:summary="Slide a finger sideways along the status bar to set the brightness, also on the lock screen. The left edge is the minimum, the right edge the maximum" />
++        <SwitchPreference
++            android:defaultValue="false"
++            android:key="key_misc_status_bar_long_press_expand"
++            android:title="Long press the status bar to open the shade"
++            android:summary="Holding a finger on the status bar opens the notification shade. While it is off, holding the status bar does nothing, so it can be grabbed and only then slid for the brightness" />
+     </PreferenceCategory>
+     <PreferenceCategory android:title="Display">
+         <ListPreference
+-- 
+2.47.3
+
