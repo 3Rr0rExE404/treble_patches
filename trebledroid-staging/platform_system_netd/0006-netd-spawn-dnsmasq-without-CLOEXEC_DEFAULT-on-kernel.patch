@@ -1,0 +1,62 @@
+From 80d0b77e59043e27ee2d1c5454b0ecf1510fb287 Mon Sep 17 00:00:00 2001
+From: "Christopher A. Williamson" <contact@chrisaw.io>
+Date: Fri, 29 May 2026 19:14:12 +0100
+Subject: [PATCH] netd: spawn dnsmasq without CLOEXEC_DEFAULT on kernels before
+ 5.11
+
+POSIX_SPAWN_CLOEXEC_DEFAULT makes bionic's posix_spawn child call
+close_range(3, ~0U, CLOSE_RANGE_CLOEXEC) and _exit(127) if it fails.
+CLOSE_RANGE_CLOEXEC needs Linux 5.11 or a backport, so on older kernels
+the dnsmasq child dies before exec. The child never writes to the error
+pipe, posix_spawn returns 0, mDaemonPid points to a zombie and hotspot
+clients get no DNS.
+
+Use the flag only when the kernel accepts CLOSE_RANGE_CLOEXEC, checked
+once by marking an empty range.
+
+[24.0: RestlessOS "netd: drop POSIX_SPAWN_CLOEXEC_DEFAULT to fix dnsmasq
+crash on some devices" dropped the flag on every kernel, which lets
+dnsmasq inherit netd's descriptors that are not close-on-exec on new
+kernels too. Reworked to keep it where it works.]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ server/TetherController.cpp | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/server/TetherController.cpp b/server/TetherController.cpp
+index 2ee70afd..2df34e5a 100644
+--- a/server/TetherController.cpp
++++ b/server/TetherController.cpp
+@@ -25,9 +25,11 @@
+ #include <sys/stat.h>
+ #include <sys/types.h>
+ #include <sys/wait.h>
++#include <unistd.h>
+ 
+ #include <netinet/in.h>
+ #include <arpa/inet.h>
++#include <linux/close_range.h>
+ 
+ #include <array>
+ #include <cstdlib>
+@@ -291,7 +293,15 @@ int TetherController::startTethering(bool usingLegacyDnsProxy, int num_addrs, ch
+         return -res;
+     }
+     const android::base::ScopeGuard attrGuard = [&] { posix_spawnattr_destroy(&attr); };
+-    res = posix_spawnattr_setflags(&attr, POSIX_SPAWN_USEVFORK | POSIX_SPAWN_CLOEXEC_DEFAULT);
++    // POSIX_SPAWN_CLOEXEC_DEFAULT makes the child mark every fd above stderr close-on-exec with
++    // close_range(3, ~0U, CLOSE_RANGE_CLOEXEC) and _exit(127) if that fails. CLOSE_RANGE_CLOEXEC
++    // needs Linux 5.11 or a backport, so on older kernels dnsmasq dies before exec and tethered
++    // clients get no DNS. Use the flag only when the kernel accepts it; probing an empty range
++    // changes nothing.
++    static const bool cloexecRangeSupported = close_range(~0U, ~0U, CLOSE_RANGE_CLOEXEC) == 0;
++    short spawnFlags = POSIX_SPAWN_USEVFORK;
++    if (cloexecRangeSupported) spawnFlags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
++    res = posix_spawnattr_setflags(&attr, spawnFlags);
+     if (res) {
+         ALOGE("posix_spawnattr_setflags failed (%s)", strerror(res));
+         return -res;
+-- 
+2.47.3
+

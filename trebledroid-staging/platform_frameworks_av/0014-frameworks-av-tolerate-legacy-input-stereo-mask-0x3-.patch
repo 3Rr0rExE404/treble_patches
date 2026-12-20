@@ -1,0 +1,59 @@
+From 585e0a8824cdaa1622a35f95533c2226b381dc34 Mon Sep 17 00:00:00 2001
+From: dozeofffff <dozeoffff@dozeoffff>
+Date: Sat, 11 Jul 2026 20:28:08 +0000
+Subject: [PATCH] frameworks/av: tolerate legacy input stereo mask 0x3 in AIDL
+ conversion
+
+Some legacy vendor implementations expose raw input position mask 0x3
+for communication / SCO related audio ports.
+
+In legacy2aidl_audio_channel_mask_t_AudioChannelLayout(), this value may
+fail predefined layout matching and end up rejected during legacy-to-AIDL
+port conversion, returning BAD_VALUE. Once that happens, audio port
+enumeration can fail and cascade into listAudioPorts() errors, which may
+break Bluetooth call audio routing on GSI.
+
+Add a compatibility fallback for input position mask 0x3 and map it to
+AudioChannelLayout::LAYOUT_STEREO instead of aborting conversion.
+
+This keeps framework-side audio port conversion tolerant to legacy vendor
+misconfigurations while preserving the existing handling for valid voice
+channel masks.
+
+[24.0: 0x3 is the output stereo mask (FRONT_LEFT | FRONT_RIGHT). Input
+position masks have no bits 0x1 and 0x2, so the custom bit-mask path
+returns no layout for it either. The fallback only runs for position
+masks after the predefined layouts did not match.]
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ media/audioaidlconversion/AidlConversionCppNdk.cpp | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/media/audioaidlconversion/AidlConversionCppNdk.cpp b/media/audioaidlconversion/AidlConversionCppNdk.cpp
+index 09f29dcb8c..8e32416834 100644
+--- a/media/audioaidlconversion/AidlConversionCppNdk.cpp
++++ b/media/audioaidlconversion/AidlConversionCppNdk.cpp
+@@ -1060,6 +1060,19 @@ ConversionResult<AudioChannelLayout> legacy2aidl_audio_channel_mask_t_AudioChann
+                 layoutMatch.ok()) {
+             return layoutMatch;
+         }
++        // GSI compatibility fallback:
++        // Some legacy vendors expose raw stereo input mask 0x3 for communication /
++        // SCO related ports without a valid predefined voice mapping. Rejecting it
++        // here causes BAD_VALUE during port conversion, which can cascade into
++        // listAudioPorts() failures and broken BT call routing. Accept it as a
++        // regular stereo input layout instead of aborting conversion.
++        if (isInput && audio_channel_mask_get_bits(legacy) == 0x3) {
++            ALOGW("%s: fallback legacy input audio_channel_mask_t 0x%x to "
++                  "AudioChannelLayout::LAYOUT_STEREO for compatibility",
++                  __func__, legacy);
++            return AudioChannelLayout::make<Tag::layoutMask>(
++                    AudioChannelLayout::LAYOUT_STEREO);
++        }
+         // If a match for a predefined layout wasn't found, make a custom one from bits,
+         // rejecting those with voice channel bits.
+         if (!isInput ||
+-- 
+2.47.3
+
