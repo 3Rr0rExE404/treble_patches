@@ -1,0 +1,307 @@
+From e5b97cb67a1d1414321bfe15b07b82b099ff25f3 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 19:31:27 +0100
+Subject: [PATCH] treble_app: full torch current on Xiaomi MediaTek phones
+
+Xiaomi MediaTek flash drivers have a torchbrightness node that switches
+the torch on at a current in mA, up to a limit built into the driver
+(380 on the POCO X7 Pro). The camera HAL drives the torch at about a
+quarter of that (97 mA at level 100 there, like HyperOS).
+
+Xiaomi > Flashlight > "Full torch current" (off by default, shown only
+when the node exists): every time the torch turns on at its full
+strength level, the highest current the driver accepts is written to the
+node. Lower levels from the quick settings slider stay with the HAL.
+
+The limit is found the first time by a binary search while the torch is
+on: a value above it reads back as 0 (and switches the torch off), so
+the torch flickers a few times. It is kept per vendor build. A driver
+that accepts 500 mA has no limit of its own; the boost stays off there
+and the current goes back to the HAL.
+
+A non-zero write also flags the flash as on for the power budget manager
+and keeps the LED driver set up, and only a write of 0 undoes it, so 0 is
+written after a boosted torch is switched off. Not when a camera opens,
+because the camera HAL sets the driver up again then.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ app/src/main/java/me/phh/treble/app/Xiaomi.kt |   4 +
+ .../java/me/phh/treble/app/XiaomiSettings.kt  |   7 +
+ .../me/phh/treble/app/XiaomiTorchBoost.kt     | 198 ++++++++++++++++++
+ app/src/main/res/xml/pref_xiaomi.xml          |   9 +
+ 4 files changed, 218 insertions(+)
+ create mode 100644 app/src/main/java/me/phh/treble/app/XiaomiTorchBoost.kt
+
+diff --git a/app/src/main/java/me/phh/treble/app/Xiaomi.kt b/app/src/main/java/me/phh/treble/app/Xiaomi.kt
+index a461046..493c733 100644
+--- a/app/src/main/java/me/phh/treble/app/Xiaomi.kt
++++ b/app/src/main/java/me/phh/treble/app/Xiaomi.kt
+@@ -20,6 +20,8 @@ object Xiaomi : EntryStartup {
+                 val value = sp.getBoolean(key, false)
+                 Misc.safeSetprop("persist.sys.phh.xiaomi.fod.screen_off_unlock", if (value) "true" else "false")
+             }
++            // Read by XiaomiTorchBoost every time the torch turns on
++            XiaomiSettings.torchBoost -> XiaomiTorchBoost.onSwitchChanged()
+         }
+     }
+ 
+@@ -34,5 +36,7 @@ object Xiaomi : EntryStartup {
+             if (sp.contains(key))
+                 spListener.onSharedPreferenceChanged(sp, key)
+         }
++
++        XiaomiTorchBoost.startup(ctxt)
+     }
+ }
+diff --git a/app/src/main/java/me/phh/treble/app/XiaomiSettings.kt b/app/src/main/java/me/phh/treble/app/XiaomiSettings.kt
+index eb9dc06..e913c7e 100644
+--- a/app/src/main/java/me/phh/treble/app/XiaomiSettings.kt
++++ b/app/src/main/java/me/phh/treble/app/XiaomiSettings.kt
+@@ -10,6 +10,8 @@ object XiaomiSettings : Settings {
+     val fodStates = "key_xiaomi_fod_states"
+     val fodLowlight = "key_xiaomi_fod_lowlight"
+     val fodScreenOffUnlock = "key_xiaomi_fod_screen_off_unlock"
++    val torchCategory = "key_xiaomi_torch"
++    val torchBoost = "key_xiaomi_torch_boost"
+ 
+     override fun enabled() = Tools.vendorFp.toLowerCase().startsWith("xiaomi") ||
+                              Tools.vendorFp.toLowerCase().startsWith("redmi/") ||
+@@ -31,5 +33,10 @@ class XiaomiSettingsFragment : SettingsFragment() {
+                 preferenceScreen.removePreference(it)
+             }
+         }
++        if (!XiaomiTorchBoost.available()) {
++            findPreference<Preference>(XiaomiSettings.torchCategory)?.let {
++                preferenceScreen.removePreference(it)
++            }
++        }
+     }
+ }
+diff --git a/app/src/main/java/me/phh/treble/app/XiaomiTorchBoost.kt b/app/src/main/java/me/phh/treble/app/XiaomiTorchBoost.kt
+new file mode 100644
+index 0000000..f33adfc
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/XiaomiTorchBoost.kt
+@@ -0,0 +1,198 @@
++package me.phh.treble.app
++
++import android.content.Context
++import android.hardware.camera2.CameraCharacteristics
++import android.hardware.camera2.CameraManager
++import android.os.Handler
++import android.os.HandlerThread
++import android.os.Looper
++import android.preference.PreferenceManager
++import android.util.Log
++import java.io.File
++
++/**
++ * Full torch current on Xiaomi MediaTek phones.
++ *
++ * Their flash driver (flashlight_core) has a torchbrightness node: writing a current in mA
++ * switches the torch on at that current, up to a limit built into the driver (380 on the
++ * POCO X7 Pro). A value above the limit reads back as 0 and switches the torch off. The camera
++ * HAL drives the torch at about a quarter of that limit.
++ *
++ * With the switch on, every time the torch turns on at its full strength level, the highest
++ * current the driver accepts is written to the node. Lower levels from the quick settings
++ * slider stay with the HAL. The limit is found the first time by writing values while the torch
++ * is on and reading them back (the torch flickers a few times), and kept for the vendor build.
++ * A driver that accepts PROBE_CEILING has no limit of its own; its safe maximum is unknown, so
++ * the boost stays off there.
++ *
++ * A non-zero write also tells the power budget manager that the flash is on and keeps the LED
++ * driver set up; only a write of 0 undoes that. So 0 is written when the torch is switched off
++ * after a boost, but not when it becomes unavailable because a camera opens: the camera HAL is
++ * setting the driver up again then.
++ */
++object XiaomiTorchBoost {
++    const val NODE = "/sys/class/flashlight_core/flashlight/torchbrightness"
++    private const val TAG = "PHH-TorchBoost"
++    private const val PROBE_CEILING = 500
++    private const val PREF_MAX = "xiaomi_torch_boost_max"
++    private const val PREF_MAX_FP = "xiaomi_torch_boost_max_fp"
++
++    private var ctxt: Context? = null
++    private var cameraManager: CameraManager? = null
++    private val worker: Handler by lazy {
++        Handler(HandlerThread("PhhTorchBoost").apply { start() }.looper)
++    }
++
++    // Camera whose torch is on (null when off) and whether it is at its full level.
++    // Written on the main thread by the torch callback, read by the worker.
++    @Volatile private var torchCamera: String? = null
++    @Volatile private var fullLevel = true
++    // A non-zero value was written during the current torch session
++    @Volatile private var boosted = false
++
++    fun available() = File(NODE).let { it.exists() && it.canWrite() }
++
++    private val callback = object : CameraManager.TorchCallback() {
++        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
++            if (enabled) {
++                if (torchCamera == null) {
++                    torchCamera = cameraId
++                    fullLevel = isFullLevel(cameraId)
++                    worker.post { boost() }
++                }
++            } else if (torchCamera == cameraId) {
++                torchCamera = null
++                if (boosted) worker.post { release() }
++            }
++        }
++
++        override fun onTorchModeUnavailable(cameraId: String) {
++            if (torchCamera == cameraId) {
++                torchCamera = null
++                boosted = false
++            }
++        }
++
++        override fun onTorchStrengthLevelChanged(cameraId: String, newStrengthLevel: Int) {
++            if (torchCamera != cameraId) return
++            val full = newStrengthLevel >= maxLevel(cameraId)
++            if (full && !fullLevel) {
++                fullLevel = true
++                worker.post { boost() }
++            } else {
++                // The HAL has just set the current for the lower level
++                fullLevel = full
++            }
++        }
++    }
++
++    fun startup(c: Context) {
++        if (!available()) return
++        ctxt = c.applicationContext
++        val cm = c.getSystemService(CameraManager::class.java) ?: return
++        cameraManager = cm
++        cm.registerTorchCallback(callback, Handler(Looper.getMainLooper()))
++    }
++
++    /** The treble app switch changed. */
++    fun onSwitchChanged() {
++        if (torchCamera != null) worker.post { boost() }
++    }
++
++    private fun enabled(): Boolean {
++        val c = ctxt ?: return false
++        return PreferenceManager.getDefaultSharedPreferences(c).getBoolean(XiaomiSettings.torchBoost, false)
++    }
++
++    private fun maxLevel(cameraId: String): Int = try {
++        cameraManager?.getCameraCharacteristics(cameraId)
++            ?.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL) ?: 1
++    } catch (e: Exception) {
++        1
++    }
++
++    private fun isFullLevel(cameraId: String): Boolean {
++        val max = maxLevel(cameraId)
++        if (max <= 1) return true
++        return try {
++            (cameraManager?.getTorchStrengthLevel(cameraId) ?: max) >= max
++        } catch (e: Exception) {
++            true
++        }
++    }
++
++    private fun write(milliAmps: Int): Boolean = try {
++        File(NODE).writeText("$milliAmps\n")
++        if (milliAmps > 0) boosted = true
++        true
++    } catch (e: Exception) {
++        Log.w(TAG, "Writing $milliAmps to $NODE failed", e)
++        false
++    }
++
++    private fun readBack(): Int? = try {
++        Regex("""\[(-?\d+)]""").find(File(NODE).readText())?.groupValues?.get(1)?.toIntOrNull()
++    } catch (e: Exception) {
++        null
++    }
++
++    private fun accepted(milliAmps: Int) = write(milliAmps) && readBack() == milliAmps * 1000
++
++    /** Highest current the driver accepts, 0 when there is none to use, null if the torch went off. */
++    private fun probe(): Int? {
++        var lo = 0 // accepted
++        var hi = PROBE_CEILING + 1 // refused
++        while (hi - lo > 1) {
++            if (torchCamera == null) return null
++            val mid = (lo + hi) / 2
++            if (accepted(mid)) lo = mid else hi = mid
++        }
++        return if (lo >= PROBE_CEILING) 0 else lo
++    }
++
++    private fun boost() {
++        val cameraId = torchCamera ?: return
++        if (!fullLevel || !enabled()) return
++        val sp = PreferenceManager.getDefaultSharedPreferences(ctxt ?: return)
++        val max: Int
++        if (sp.getString(PREF_MAX_FP, null) == Tools.vendorFp) {
++            max = sp.getInt(PREF_MAX, 0)
++            if (max <= 0) return
++        } else {
++            val found = probe()
++            if (found == null) {
++                // The torch went off while probing, and a probe may have switched it back on
++                release()
++                return
++            }
++            Log.d(TAG, "Highest torch current the driver accepts: $found mA (0: no limit of its own)")
++            sp.edit().putInt(PREF_MAX, found).putString(PREF_MAX_FP, Tools.vendorFp).apply()
++            if (found <= 0) {
++                // No usable limit: give the current back to the HAL
++                restoreHal(cameraId)
++                return
++            }
++            max = found
++        }
++        write(max)
++        if (torchCamera == null) release() // switched off meanwhile
++    }
++
++    /** Undoes the non-zero writes after the torch went off. */
++    private fun release() {
++        if (!boosted) return
++        write(0)
++        boosted = false
++    }
++
++    private fun restoreHal(cameraId: String) {
++        try {
++            val cm = cameraManager ?: return
++            val max = maxLevel(cameraId)
++            if (max > 1) cm.turnOnTorchWithStrengthLevel(cameraId, max)
++            else cm.setTorchMode(cameraId, true)
++        } catch (e: Exception) {
++            Log.w(TAG, "Could not hand the torch back to the HAL", e)
++        }
++    }
++}
+diff --git a/app/src/main/res/xml/pref_xiaomi.xml b/app/src/main/res/xml/pref_xiaomi.xml
+index 5875f1d..034534b 100644
+--- a/app/src/main/res/xml/pref_xiaomi.xml
++++ b/app/src/main/res/xml/pref_xiaomi.xml
+@@ -2,6 +2,15 @@
+ <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+     <PreferenceCategory android:title="Display">
+     </PreferenceCategory>
++    <PreferenceCategory
++        android:key="key_xiaomi_torch"
++        android:title="Flashlight">
++        <SwitchPreference
++            android:defaultValue="false"
++            android:key="key_xiaomi_torch_boost"
++            android:title="Full torch current"
++            android:summary="At full strength the flashlight runs at the highest current the flash driver accepts (380 mA on the POCO X7 Pro) instead of the camera HAL's (about 97 mA there, like HyperOS). The limit is found the first time the flashlight turns on, with a quick flicker. The LED gets hot at this current and the thermal limit of the HAL does not apply. Lower levels from the quick settings slider stay as they are" />
++    </PreferenceCategory>
+     <PreferenceCategory
+         android:key="key_xiaomi_fingerprint"
+         android:title="Fingerprint">
+-- 
+2.47.3
+

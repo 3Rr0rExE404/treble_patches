@@ -1,0 +1,54 @@
+From b939bd60f8ef09b4a58a4186904610c2c026ff16 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 19:26:52 +0100
+Subject: [PATCH] camera: turn the torch on at the default strength level
+
+setTorchMode(true) is specified as turning the torch on at its default
+strength level. The MediaTek camera HAL only switches the LED on there
+and keeps whatever current the flash driver was left at. It leaves a low
+one (~25 mA on the POCO X7 Pro) after every torch-off and camera session,
+so the torch is bright only the first time after a boot and then nearly
+useless. turnOnTorchWithStrengthLevel sets the current for the level
+(~97 mA at level 100 there, what HyperOS uses).
+
+When an AIDL camera device has torch strength levels, turn the torch on
+with its default level, and fall back to setTorchMode if the HAL refuses.
+This covers every setTorchMode caller: the power button torch, torch
+apps and gestures.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../common/CameraProviderManager.cpp            | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/services/camera/libcameraservice/common/CameraProviderManager.cpp b/services/camera/libcameraservice/common/CameraProviderManager.cpp
+index 440e9bca0e..8af276a421 100644
+--- a/services/camera/libcameraservice/common/CameraProviderManager.cpp
++++ b/services/camera/libcameraservice/common/CameraProviderManager.cpp
+@@ -703,6 +703,23 @@ status_t CameraProviderManager::setTorchMode(const std::string &id, bool enabled
+     }
+     saveRef(DeviceMode::TORCH, deviceInfo->mId, halCameraProvider);
+ 
++    // setTorchMode(true) is the torch at its default strength level. Some HALs (MediaTek) only
++    // switch the LED on there and keep whatever current the flash driver was left at, which is
++    // a low one after a torch-off or a camera session, while turnOnTorchWithStrengthLevel sets
++    // the current for the level. Turn the torch on at the default level when the device has
++    // levels, and fall back to setTorchMode if the HAL refuses.
++    if (enabled && providerTransport == IPCTransport::AIDL
++            && deviceInfo->mTorchMaximumStrengthLevel > 1
++            && deviceInfo->mTorchDefaultStrengthLevel >= 1
++            && deviceInfo->mTorchDefaultStrengthLevel <= deviceInfo->mTorchMaximumStrengthLevel) {
++        res = deviceInfo->turnOnTorchWithStrengthLevel(deviceInfo->mTorchDefaultStrengthLevel);
++        if (res == OK) {
++            return OK;
++        }
++        ALOGW("%s: Camera %s: turning the torch on at default level %d failed (%d), "
++                "using setTorchMode", __FUNCTION__, id.c_str(),
++                deviceInfo->mTorchDefaultStrengthLevel, res);
++    }
+     return deviceInfo->setTorchMode(enabled);
+ }
+ 
+-- 
+2.47.3
+
