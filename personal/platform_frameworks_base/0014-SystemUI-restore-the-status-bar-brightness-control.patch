@@ -1,4 +1,4 @@
-From 460e216fb06c4be6c55370b2222876044f2915d8 Mon Sep 17 00:00:00 2001
+From ed78cc4a61b68c768759c6bd57ce490c4897be06 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 18:44:24 +0100
 Subject: [PATCH] SystemUI: restore the status bar brightness control
@@ -13,8 +13,13 @@ like the quick settings slider sets it: temporarily while the finger
 moves and for good when it lifts.
 
 LineageOS dropped the feature with Android 13 QPR2. The gesture follows
-the CyanogenMod/LineageOS implementation (absolute position, sideways
-movement before it takes over); the lock screen part follows crDroid.
+the CyanogenMod/LineageOS implementation (absolute position); the lock
+screen part follows crDroid. It takes over as soon as the finger has
+moved sideways past the touch slop, more sideways than down. The
+CyanogenMod threshold of more than 20 sideways move events made it late
+at today's touch rates (about 170 ms of sliding at 120 Hz) and missed
+short slides, while the Android 17 shade starts opening on any vertical
+movement past the touch slop.
 
 The treble app turns it off with persist.sys.phh.status_bar_brightness_control
 and turns off the Android 17 shade expansion on a status bar long press
@@ -27,8 +32,8 @@ shade ends the brightness gesture.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../NotificationPanelViewController.java      |  55 +++++++
- .../shade/StatusBarBrightnessControl.java     | 153 ++++++++++++++++++
- 2 files changed, 208 insertions(+)
+ .../shade/StatusBarBrightnessControl.java     | 148 ++++++++++++++++++
+ 2 files changed, 203 insertions(+)
  create mode 100644 packages/SystemUI/src/com/android/systemui/shade/StatusBarBrightnessControl.java
 
 diff --git a/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java b/packages/SystemUI/src/com/android/systemui/shade/NotificationPanelViewController.java
@@ -141,10 +146,10 @@ index 90f9eeb1868e..dfbbcc9fe50e 100644
                  mShadeLog.logMotionEvent(event,
 diff --git a/packages/SystemUI/src/com/android/systemui/shade/StatusBarBrightnessControl.java b/packages/SystemUI/src/com/android/systemui/shade/StatusBarBrightnessControl.java
 new file mode 100644
-index 000000000000..adf84fb19a28
+index 000000000000..6b6638b16f27
 --- /dev/null
 +++ b/packages/SystemUI/src/com/android/systemui/shade/StatusBarBrightnessControl.java
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,148 @@
 +/*
 + * SPDX-FileCopyrightText: 2013-2016 The CyanogenMod Project
 + * SPDX-FileCopyrightText: The LineageOS Project
@@ -178,8 +183,6 @@ index 000000000000..adf84fb19a28
 +
 +    // Padding on both sides of the screen, so that the minimum and maximum are easy to reach.
 +    private static final float PADDING = 0.15f;
-+    // Mostly sideways moves needed before the gesture takes over.
-+    private static final int LINGER_THRESHOLD = 20;
 +
 +    private final Context mContext;
 +    private final DisplayManager mDisplayManager;
@@ -188,7 +191,6 @@ index 000000000000..adf84fb19a28
 +    private boolean mTracking;
 +    private boolean mEngaged;
 +    private boolean mChanged;
-+    private int mLinger;
 +    private float mInitialX;
 +    private float mInitialY;
 +    private int mDisplayId;
@@ -245,10 +247,9 @@ index 000000000000..adf84fb19a28
 +            mTracking = false;
 +            return false;
 +        }
-+        if (xDiff > yDiff) {
-+            mLinger++;
-+        }
-+        if (mLinger > LINGER_THRESHOLD && xDiff > mTouchSlop) {
++        // The gesture takes over as soon as the finger has moved sideways past the touch slop,
++        // more sideways than down, so that a short or quick slide sets the brightness too.
++        if (xDiff > mTouchSlop && xDiff > yDiff) {
 +            engage();
 +            adjust(x, displayWidth);
 +            return true;
@@ -269,7 +270,6 @@ index 000000000000..adf84fb19a28
 +        mTracking = false;
 +        mEngaged = false;
 +        mChanged = false;
-+        mLinger = 0;
 +    }
 +
 +    private void engage() {
