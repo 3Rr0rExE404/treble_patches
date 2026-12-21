@@ -1,69 +1,80 @@
-From ef7d6aecdaa767ae325c4c3fc2484838251e6cd7 Mon Sep 17 00:00:00 2001
+From d04372ab3c259b2c96dfa3d52e3dba5d0c136202 Mon Sep 17 00:00:00 2001
 From: MisterZtr <andey2004586@gmail.com>
 Date: Fri, 18 Apr 2025 17:12:06 +0300
-Subject: [PATCH 06/10] Add own product prop
+Subject: [PATCH] Add own product prop
 
+product.prop is loaded after the vendor and odm build.prop files, so
+every value here replaces the vendor's on every device.
+
+Reworked 2026-12-21 after checking the values on the POCO X7 Pro
+(MediaTek, kernel 6.6) and the Galaxy S10+ (Exynos, kernel 4.14):
+
+- lmkd gets the Android 17 AOSP defaults for a device that is not
+  low_ram, for every tunable that the psi kill strategy reads. Vendor
+  tuning no longer applies; the Xiaomi values, for example, killed
+  background apps much earlier (psi_complete_stall_ms=50,
+  thrashing_limit=30). The old values set kill_timeout_ms=0, so lmkd
+  waited without a limit for a killed process to exit and stopped
+  killing if that process got stuck; it is 100 ms again.
+  use_new_strategy=true replaces use_minfree_levels=false. The old
+  strategy's low, medium, critical_upgrade and downgrade_pressure are
+  dropped, because only that strategy reads them.
+- dalvik.vm.heapstartsize/heapgrowthlimit/heapsize/heapmaxfree are
+  dropped: each vendor sets them for its RAM, and the fixed values
+  replaced them everywhere (heapmaxfree=8m is the 2 GB profile value,
+  which makes the GC run more often on phones with more RAM).
+- Dropped the properties that nothing in Android 17 or in those vendors
+  reads: persist.sys.dalvik.multithread, persist.bg.dexopt.enable,
+  dalvik.vm.dexopt-flags, the iorapd switches (iorapd is gone),
+  debug/persist.sys.composition.type, debug.egl.buffcount, debug.egl.hw,
+  video.accelerate.hw, persist.vendor.sys.memplus.enable,
+  windowsmgr.max_events_per_sec, view.scroll_friction,
+  ro.min_pointer_dur, ro.lmk.enhance_batch_kill and
+  ro.lmk.enable_adaptive_lmk.
+- Dropped debug.egl.force_msaa=0, which is libEGL's default anyway.
+
+pm.dexopt.bg-dexopt=everything stays: the idle background dexopt job
+compiles apps fully instead of with speed-profile.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- product.prop | 50 ++++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 50 insertions(+)
+ product.prop | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
  create mode 100644 product.prop
 
 diff --git a/product.prop b/product.prop
 new file mode 100644
-index 0000000..70f4953
+index 0000000..e059b9f
 --- /dev/null
 +++ b/product.prop
-@@ -0,0 +1,50 @@
-+#Dalvik Hyperthread
-+persist.sys.dalvik.multithread=true
-+
-+#Dalvik
-+dalvik.vm.heapstartsize=16m
-+dalvik.vm.heapgrowthlimit=320m
-+dalvik.vm.heapsize=640m
-+dalvik.vm.heapmaxfree=8m
-+
-+#Dexopt
-+persist.bg.dexopt.enable=true
+@@ -0,0 +1,27 @@
++# Dexopt: the idle background job compiles apps fully
 +pm.dexopt.bg-dexopt=everything
-+dalvik.vm.dexopt-flags=v=n,o=a,u=y,m=y
 +
-+# IORap
-+iorapd.readahead.enable=true
-+ro.iorapd.enable=true
-+
-+# Render
-+debug.composition.type=mdp
-+persist.sys.composition.type=mdp
-+debug.egl.force_msaa=0
-+debug.egl.buffcount=4
-+
-+# Memory optimize
-+persist.vendor.sys.memplus.enable=true
-+
-+# LMK
-+ro.lmk.kill_timeout_ms=0
-+ro.lmk.low=1001
-+ro.lmk.psi_complete_stall_ms=700
++# lmkd: the Android 17 AOSP defaults for a device that is not low_ram.
++# They are set here so that they replace the vendor's lmkd tuning on every
++# device. Kernels without psi do not use them: there lmkd hands the minfree
++# levels to the in-kernel lowmemorykiller driver, if the kernel has one.
++ro.config.low_ram=false
++ro.lmk.use_new_strategy=true
 +ro.lmk.psi_partial_stall_ms=70
++ro.lmk.psi_complete_stall_ms=700
++ro.lmk.stall_limit_critical=100
 +ro.lmk.thrashing_limit=100
 +ro.lmk.thrashing_limit_decay=10
-+ro.config.low_ram=false
-+ro.lmk.use_minfree_levels=false
-+ro.lmk.medium=900
-+ro.lmk.critical_upgrade=false
-+ro.lmk.enhance_batch_kill=false
-+ro.lmk.enable_adaptive_lmk=false
-+ro.lmk.use_minfree_levels=false
++ro.lmk.thrashing_limit_critical=300
++ro.lmk.swap_free_low_percentage=10
++ro.lmk.swap_util_max=100
++ro.lmk.swap_compression_ratio=1
++ro.lmk.swap_compression_ratio_div=1
++ro.lmk.relaxed_available_memory=false
++ro.lmk.lowmem_min_oom_score=701
++ro.lmk.filecache_min_kb=0
++ro.lmk.direct_reclaim_threshold_ms=0
++ro.lmk.pressure_after_kill_min_score=0
 +ro.lmk.kill_heaviest_task=false
-+ro.lmk.downgrade_pressure=100
-+
-+# Touch Improve
-+windowsmgr.max_events_per_sec=90
-+view.scroll_friction=0
-+ro.min_pointer_dur=8
-+debug.egl.hw=1
-+video.accelerate.hw=1
++ro.lmk.kill_timeout_ms=100
++ro.lmk.delay_monitors_until_boot=false
 -- 
-2.54.0
+2.47.3
 
