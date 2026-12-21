@@ -1,4 +1,4 @@
-From e5b97cb67a1d1414321bfe15b07b82b099ff25f3 Mon Sep 17 00:00:00 2001
+From 2e8a40e9eca8e6f1ad8247f3b110c5d0374f423b Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 19:31:27 +0100
 Subject: [PATCH] treble_app: full torch current on Xiaomi MediaTek phones
@@ -28,9 +28,9 @@ Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/java/me/phh/treble/app/Xiaomi.kt |   4 +
  .../java/me/phh/treble/app/XiaomiSettings.kt  |   7 +
- .../me/phh/treble/app/XiaomiTorchBoost.kt     | 198 ++++++++++++++++++
+ .../me/phh/treble/app/XiaomiTorchBoost.kt     | 203 ++++++++++++++++++
  app/src/main/res/xml/pref_xiaomi.xml          |   9 +
- 4 files changed, 218 insertions(+)
+ 4 files changed, 223 insertions(+)
  create mode 100644 app/src/main/java/me/phh/treble/app/XiaomiTorchBoost.kt
 
 diff --git a/app/src/main/java/me/phh/treble/app/Xiaomi.kt b/app/src/main/java/me/phh/treble/app/Xiaomi.kt
@@ -80,10 +80,15 @@ index eb9dc06..e913c7e 100644
  }
 diff --git a/app/src/main/java/me/phh/treble/app/XiaomiTorchBoost.kt b/app/src/main/java/me/phh/treble/app/XiaomiTorchBoost.kt
 new file mode 100644
-index 0000000..f33adfc
+index 0000000..d335d07
 --- /dev/null
 +++ b/app/src/main/java/me/phh/treble/app/XiaomiTorchBoost.kt
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,203 @@
++/*
++ * SPDX-FileCopyrightText: 3Rr0rExE404
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
 +package me.phh.treble.app
 +
 +import android.content.Context

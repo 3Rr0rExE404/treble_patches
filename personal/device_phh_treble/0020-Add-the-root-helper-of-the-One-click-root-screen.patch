@@ -1,4 +1,4 @@
-From b2835f750e063ccd792a9dba54ce1cefa477e280 Mon Sep 17 00:00:00 2001
+From f583270d7b6a279c76ee20cece8776bf0db5c40d Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 17:25:33 +0100
 Subject: [PATCH] Add the root helper of the One click root screen
@@ -36,10 +36,10 @@ the result to sys.phh.root.done (<id>:0 or <id>:1).
 Assisted-by: LLM - Claude Opus 5.5
 ---
  base.mk                |   1 +
- phh-root.sh            | 197 +++++++++++++++++++++++++++++++++++++++++
+ phh-root.sh            | 202 +++++++++++++++++++++++++++++++++++++++++
  sepolicy/file_contexts |   1 +
- vndk.rc                |  10 +++
- 4 files changed, 209 insertions(+)
+ vndk.rc                |  10 ++
+ 4 files changed, 214 insertions(+)
  create mode 100755 phh-root.sh
 
 diff --git a/base.mk b/base.mk
@@ -56,11 +56,16 @@ index ae745ab..15b2103 100644
      device/phh/treble/fixSPL/getSPL.arm:system/bin/getSPL
 diff --git a/phh-root.sh b/phh-root.sh
 new file mode 100755
-index 0000000..0ed6508
+index 0000000..e7dfa5a
 --- /dev/null
 +++ b/phh-root.sh
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,202 @@
 +#!/system/bin/sh
++#
++# SPDX-FileCopyrightText: 3Rr0rExE404
++# SPDX-License-Identifier: Apache-2.0
++#
++
 +# Root helper for the One click root screen of the treble app.
 +#
 +# The image has no su, so the treble app cannot write the boot partitions itself. It writes a

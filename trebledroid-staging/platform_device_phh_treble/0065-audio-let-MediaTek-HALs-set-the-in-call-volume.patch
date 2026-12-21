@@ -1,4 +1,4 @@
-From 5bcf9b8f777be2fce97fdc17f9ce46d49eb09b2c Mon Sep 17 00:00:00 2001
+From 3c28fa983507971cf6b49d921697cbc30377e948 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 00:55:23 +0100
 Subject: [PATCH] audio: let MediaTek HALs set the in-call volume
@@ -22,11 +22,11 @@ Assisted-by: LLM - Claude Opus 5.5
 ---
  base.mk                            |  4 ++++
  phh-on-data.sh                     | 22 ++++++++++++++++++++++
- sepolicy/audio_parameter_parser.te | 16 ++++++++++++++++
+ sepolicy/audio_parameter_parser.te | 21 +++++++++++++++++++++
  sepolicy/file_contexts             |  2 ++
  sepolicy/service_contexts          |  3 +++
  vndk.rc                            |  5 +++++
- 6 files changed, 52 insertions(+)
+ 6 files changed, 57 insertions(+)
  create mode 100644 sepolicy/audio_parameter_parser.te
 
 diff --git a/base.mk b/base.mk
@@ -76,10 +76,15 @@ index 472d16e..1aadc0f 100644
 +fi
 diff --git a/sepolicy/audio_parameter_parser.te b/sepolicy/audio_parameter_parser.te
 new file mode 100644
-index 0000000..0a08d9a
+index 0000000..9f3d7da
 --- /dev/null
 +++ b/sepolicy/audio_parameter_parser.te
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,21 @@
++#
++# SPDX-FileCopyrightText: 3Rr0rExE404
++# SPDX-License-Identifier: Apache-2.0
++#
++
 +# Audio parameter parser (frameworks/av/services/audioparameterparser), the
 +# IHalAdapterVendorExtension that hands legacy parameters to MediaTek AIDL audio
 +# HALs. Same rules as the stock system_ext policy of MediaTek phones.

@@ -1,4 +1,4 @@
-From 162ed008680e9d798fcfe2fe95a679801a6aa357 Mon Sep 17 00:00:00 2001
+From 337bfb0bdbdbd405801567b329ee27dffbc9b5cb Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 17:25:33 +0100
 Subject: [PATCH] treble_app: one click root with KernelSU Next
@@ -42,22 +42,27 @@ have phh-root.sh.
 
 Assisted-by: LLM - Claude Opus 5.5
 ---
- .../java/me/phh/treble/app/OneClickRoot.kt    | 659 ++++++++++++++++++
- .../me/phh/treble/app/OneClickRootSettings.kt | 251 +++++++
+ .../java/me/phh/treble/app/OneClickRoot.kt    | 664 ++++++++++++++++++
+ .../me/phh/treble/app/OneClickRootSettings.kt | 256 +++++++
  .../me/phh/treble/app/SettingsActivity.kt     |   3 +
  app/src/main/res/xml/pref_headers.xml         |   3 +
- app/src/main/res/xml/pref_oneclickroot.xml    |  11 +
- 5 files changed, 927 insertions(+)
+ app/src/main/res/xml/pref_oneclickroot.xml    |  15 +
+ 5 files changed, 941 insertions(+)
  create mode 100644 app/src/main/java/me/phh/treble/app/OneClickRoot.kt
  create mode 100644 app/src/main/java/me/phh/treble/app/OneClickRootSettings.kt
  create mode 100644 app/src/main/res/xml/pref_oneclickroot.xml
 
 diff --git a/app/src/main/java/me/phh/treble/app/OneClickRoot.kt b/app/src/main/java/me/phh/treble/app/OneClickRoot.kt
 new file mode 100644
-index 0000000..f136ab4
+index 0000000..1a1dc94
 --- /dev/null
 +++ b/app/src/main/java/me/phh/treble/app/OneClickRoot.kt
-@@ -0,0 +1,659 @@
+@@ -0,0 +1,664 @@
++/*
++ * SPDX-FileCopyrightText: 3Rr0rExE404
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
 +package me.phh.treble.app
 +
 +import android.app.PendingIntent
@@ -719,10 +724,15 @@ index 0000000..f136ab4
 +}
 diff --git a/app/src/main/java/me/phh/treble/app/OneClickRootSettings.kt b/app/src/main/java/me/phh/treble/app/OneClickRootSettings.kt
 new file mode 100644
-index 0000000..308de7f
+index 0000000..3a662cd
 --- /dev/null
 +++ b/app/src/main/java/me/phh/treble/app/OneClickRootSettings.kt
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,256 @@
++/*
++ * SPDX-FileCopyrightText: 3Rr0rExE404
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
 +package me.phh.treble.app
 +
 +import android.app.AlertDialog
@@ -1011,11 +1021,15 @@ index 8ffae25..e3ef646 100644
          android:title="Customization features" />
 diff --git a/app/src/main/res/xml/pref_oneclickroot.xml b/app/src/main/res/xml/pref_oneclickroot.xml
 new file mode 100644
-index 0000000..718f7d8
+index 0000000..a8c3631
 --- /dev/null
 +++ b/app/src/main/res/xml/pref_oneclickroot.xml
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,15 @@
 +<?xml version="1.0" encoding="utf-8"?>
++<!--
++     SPDX-FileCopyrightText: 3Rr0rExE404
++     SPDX-License-Identifier: Apache-2.0
++-->
 +<PreferenceScreen
 +	xmlns:android="http://schemas.android.com/apk/res/android">
 +    <Preference android:title="This phone"

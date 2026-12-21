@@ -1,4 +1,4 @@
-From a677c84b1421b0fc12b633ce0ca70f10333442c6 Mon Sep 17 00:00:00 2001
+From ae8535f203c1293ddeb40d93c96038f8221191a1 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 09:56:21 +0100
 Subject: [PATCH] lineage: ship the microG repository for F-Droid on vanilla
@@ -20,11 +20,11 @@ files do nothing.
 Assisted-by: LLM - Claude Opus 5.5
 ---
  fdroid/additional_repos.json |  9 +++++++++
- fdroid/additional_repos.xml  | 20 ++++++++++++++++++++
- fdroid/fdroid.mk             |  6 ++++++
+ fdroid/additional_repos.xml  | 24 ++++++++++++++++++++++++
+ fdroid/fdroid.mk             | 11 +++++++++++
  lineage_arm64_bvN4.mk        |  1 +
  lineage_arm64_bvNE.mk        |  1 +
- 5 files changed, 37 insertions(+)
+ 5 files changed, 46 insertions(+)
  create mode 100644 fdroid/additional_repos.json
  create mode 100644 fdroid/additional_repos.xml
  create mode 100644 fdroid/fdroid.mk
@@ -46,11 +46,15 @@ index 0000000..a693b74
 +]
 diff --git a/fdroid/additional_repos.xml b/fdroid/additional_repos.xml
 new file mode 100644
-index 0000000..8f660ec
+index 0000000..4308097
 --- /dev/null
 +++ b/fdroid/additional_repos.xml
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,24 @@
 +<?xml version="1.0" encoding="utf-8"?>
++<!--
++     SPDX-FileCopyrightText: 3Rr0rExE404
++     SPDX-License-Identifier: Apache-2.0
++-->
 +<!-- Read by F-Droid before 2.0, which uses additional_repos.json -->
 +<resources>
 +    <string-array name="additional_repos">
@@ -72,10 +76,15 @@ index 0000000..8f660ec
 +</resources>
 diff --git a/fdroid/fdroid.mk b/fdroid/fdroid.mk
 new file mode 100644
-index 0000000..6ef086f
+index 0000000..261165f
 --- /dev/null
 +++ b/fdroid/fdroid.mk
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,11 @@
++#
++# SPDX-FileCopyrightText: 3Rr0rExE404
++# SPDX-License-Identifier: Apache-2.0
++#
++
 +# The microG repository for F-Droid, so F-Droid keeps microG up to date once the treble app has
 +# installed both (treble app > microG). Only for vanilla builds: Google apps builds ship the real
 +# Play services, which microG can't replace.

@@ -1,4 +1,4 @@
-From f34f05882537b46b750873d810cfe71914893f09 Mon Sep 17 00:00:00 2001
+From b2f62d149a1d69b0f7c9af572bcfb8f116c82a76 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 09:57:42 +0100
 Subject: [PATCH] treble_app: install microG and F-Droid
@@ -33,12 +33,12 @@ the result shows as a toast. INTERNET is now declared explicitly.
 Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/AndroidManifest.xml              |   1 +
- .../java/me/phh/treble/app/MicroGInstaller.kt | 344 ++++++++++++++++++
- .../java/me/phh/treble/app/MicroGSettings.kt  | 107 ++++++
+ .../java/me/phh/treble/app/MicroGInstaller.kt | 349 ++++++++++++++++++
+ .../java/me/phh/treble/app/MicroGSettings.kt  | 112 ++++++
  .../me/phh/treble/app/SettingsActivity.kt     |   3 +
  app/src/main/res/xml/pref_headers.xml         |   3 +
- app/src/main/res/xml/pref_microg.xml          |   6 +
- 6 files changed, 464 insertions(+)
+ app/src/main/res/xml/pref_microg.xml          |  10 +
+ 6 files changed, 478 insertions(+)
  create mode 100644 app/src/main/java/me/phh/treble/app/MicroGInstaller.kt
  create mode 100644 app/src/main/java/me/phh/treble/app/MicroGSettings.kt
  create mode 100644 app/src/main/res/xml/pref_microg.xml
@@ -57,10 +57,15 @@ index 3821ef8..85103ce 100644
      <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 diff --git a/app/src/main/java/me/phh/treble/app/MicroGInstaller.kt b/app/src/main/java/me/phh/treble/app/MicroGInstaller.kt
 new file mode 100644
-index 0000000..715aaa5
+index 0000000..970abbb
 --- /dev/null
 +++ b/app/src/main/java/me/phh/treble/app/MicroGInstaller.kt
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,349 @@
++/*
++ * SPDX-FileCopyrightText: 3Rr0rExE404
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
 +package me.phh.treble.app
 +
 +import android.Manifest
@@ -407,10 +412,15 @@ index 0000000..715aaa5
 +}
 diff --git a/app/src/main/java/me/phh/treble/app/MicroGSettings.kt b/app/src/main/java/me/phh/treble/app/MicroGSettings.kt
 new file mode 100644
-index 0000000..a395274
+index 0000000..1158dd8
 --- /dev/null
 +++ b/app/src/main/java/me/phh/treble/app/MicroGSettings.kt
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,112 @@
++/*
++ * SPDX-FileCopyrightText: 3Rr0rExE404
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
 +package me.phh.treble.app
 +
 +import android.app.AlertDialog
@@ -555,11 +565,15 @@ index 6641f8e..8ffae25 100644
          android:title="Customization features" />
 diff --git a/app/src/main/res/xml/pref_microg.xml b/app/src/main/res/xml/pref_microg.xml
 new file mode 100644
-index 0000000..0fec3e1
+index 0000000..0d490f1
 --- /dev/null
 +++ b/app/src/main/res/xml/pref_microg.xml
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,10 @@
 +<?xml version="1.0" encoding="utf-8"?>
++<!--
++     SPDX-FileCopyrightText: 3Rr0rExE404
++     SPDX-License-Identifier: Apache-2.0
++-->
 +<PreferenceScreen
 +	xmlns:android="http://schemas.android.com/apk/res/android">
 +    <Preference android:title="Install microG and F-Droid"

@@ -1,4 +1,4 @@
-From af1a6db8b394907db9c8eaadacb26af070ed140f Mon Sep 17 00:00:00 2001
+From 061f342a935204c9dc9cec2dc120a3d45d5ebbe4 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Tue, 15 Dec 2026 04:39:31 +0100
 Subject: [PATCH] Open adb without authorization when the boot hangs
@@ -28,17 +28,17 @@ normal boot is not affected.
 Assisted-by: LLM - Claude Opus 5.5
 ---
  base.mk                |   1 +
- phh-boot-adb.sh        | 104 +++++++++++++++++++++++++++++++++++++++++
+ phh-boot-adb.sh        | 109 +++++++++++++++++++++++++++++++++++++++++
  sepolicy/file_contexts |   1 +
- vndk.rc                |   8 ++++
- 4 files changed, 114 insertions(+)
+ vndk.rc                |   8 +++
+ 4 files changed, 119 insertions(+)
  create mode 100644 phh-boot-adb.sh
 
 diff --git a/base.mk b/base.mk
-index 698cd17..79af006 100644
+index ce135d5..ae745ab 100644
 --- a/base.mk
 +++ b/base.mk
-@@ -65,6 +65,7 @@ PRODUCT_COPY_FILES += \
+@@ -69,6 +69,7 @@ PRODUCT_COPY_FILES += \
  PRODUCT_COPY_FILES += \
      device/phh/treble/rw-system.sh:system/bin/rw-system.sh \
      device/phh/treble/phh-on-boot.sh:system/bin/phh-on-boot.sh \
@@ -48,11 +48,16 @@ index 698cd17..79af006 100644
      device/phh/treble/phh-prop-handler.sh:system/bin/phh-prop-handler.sh \
 diff --git a/phh-boot-adb.sh b/phh-boot-adb.sh
 new file mode 100644
-index 0000000..2736763
+index 0000000..5837104
 --- /dev/null
 +++ b/phh-boot-adb.sh
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,109 @@
 +#!/system/bin/sh
++#
++# SPDX-FileCopyrightText: 3Rr0rExE404
++# SPDX-License-Identifier: Apache-2.0
++#
++
 +# Debug adb for a boot that hangs.
 +#
 +# adb is authenticated (ro.adb.secure=1) and its keys live in /data/misc/adb, so after a
@@ -157,7 +162,7 @@ index 0000000..2736763
 +fi
 +setprop ctl.restart adbd
 diff --git a/sepolicy/file_contexts b/sepolicy/file_contexts
-index bd5b48d..23a91c0 100644
+index 851924b..0113384 100644
 --- a/sepolicy/file_contexts
 +++ b/sepolicy/file_contexts
 @@ -3,6 +3,7 @@
@@ -169,7 +174,7 @@ index bd5b48d..23a91c0 100644
  /system/etc/00-fix-metadata.sh u:object_r:phhsu_exec:s0
  /system/bin/asus-motor u:object_r:phhsu_exec:s0
 diff --git a/vndk.rc b/vndk.rc
-index 4c7fe74..c00c737 100644
+index 79bfd77..c65998e 100644
 --- a/vndk.rc
 +++ b/vndk.rc
 @@ -5,6 +5,8 @@ on post-fs
