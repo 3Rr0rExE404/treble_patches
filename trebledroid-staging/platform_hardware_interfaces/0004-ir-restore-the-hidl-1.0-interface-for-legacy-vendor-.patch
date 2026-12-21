@@ -1,4 +1,4 @@
-From 976bf82419bdf2b59b8214eb44c333cb17d11164 Mon Sep 17 00:00:00 2001
+From b57b6c55525ce34ab30f9457a8949499ab6a6de5 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Tue, 27 Oct 2026 16:35:30 +0300
 Subject: [PATCH] ir: restore the hidl 1.0 interface for legacy vendor hals
@@ -9,8 +9,6 @@ restore the hidl ir hal fallback") can reach infrared HALs on older
 vendors.
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  ir/1.0/Android.bp      | 18 ++++++++++++++++++
  ir/1.0/IConsumerIr.hal | 40 ++++++++++++++++++++++++++++++++++++++++

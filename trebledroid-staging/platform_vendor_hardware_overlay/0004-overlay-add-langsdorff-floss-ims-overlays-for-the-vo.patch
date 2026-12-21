@@ -1,4 +1,4 @@
-From c702265bc05b4706b7dcc9d871bddbe37ac275c8 Mon Sep 17 00:00:00 2001
+From 21066855fc78c04aef63df71d56573801e1d9556 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Thu, 8 Oct 2026 00:15:04 +0300
 Subject: [PATCH] overlay: add langsdorff floss ims overlays for the voip audio
@@ -8,11 +8,11 @@ With Langsdorff's FLOSS IMS (persist.sys.phh.ims.floss=true):
 - framework: config_use_voip_mode_for_ims, so Telecom puts IMS calls in
   MODE_IN_COMMUNICATION; otherwise the Samsung audio HAL starts a modem
   voice call that grabs the microphone
-- telephony: the FLOSS IMS package as the MMTel provider
+- telephony: the FLOSS IMS package as the MMTel provider; the treble app
+  enables this overlay when that apk is installed, like the other IMS
+  telephony overlays
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  LANGSDORFF-IMS/Android.mk                      |  8 ++++++++
  LANGSDORFF-IMS/AndroidManifest.xml             | 10 ++++++++++

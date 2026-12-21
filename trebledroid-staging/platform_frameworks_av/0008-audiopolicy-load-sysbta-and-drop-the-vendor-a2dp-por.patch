@@ -1,4 +1,4 @@
-From 9503e928cbf6790cdaa5e53c4892706bac3e9088 Mon Sep 17 00:00:00 2001
+From abf1fc47efa2d0eb6a200b503cd80ea98e7b3f57 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Sun, 18 Oct 2026 15:46:15 +0300
 Subject: [PATCH] audiopolicy: load sysbta and drop the vendor a2dp ports on
@@ -15,8 +15,6 @@ vendor's. On AIDL audio HALs:
   and the routes to them, so they do not compete with sysbta.
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  media/libaudiohal/impl/DevicesFactoryHalAidl.cpp         | 7 +++++++
  .../common/managerdefinitions/src/AudioPolicyConfig.cpp  | 9 +++++++++

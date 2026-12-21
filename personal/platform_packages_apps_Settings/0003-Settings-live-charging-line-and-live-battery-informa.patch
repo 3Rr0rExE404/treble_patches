@@ -1,4 +1,4 @@
-From 2525ee69ac4f511b3ece61bd1de8b189ce4aa8f5 Mon Sep 17 00:00:00 2001
+From 717447fdbf212208cc6fa939fc1438a1e6289bc5 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 22:43:06 +0100
 Subject: [PATCH] Settings: live charging line and live battery information
@@ -8,16 +8,17 @@ the lock screen ("58.27% | USB_PD: 44.42W | ETA: 35 min") in place of
 the charging status under the battery level. It follows the same
 persist.sys.phh.keyguard_charging_details switch (treble app "Live
 charging details", default on). The charge counter and the battery
-current are read every 200 ms on a background thread and the level
-moves between the steps of the counter with the ChargeCounterEstimator
-of SettingsLib, like on the lock screen, with charging=true since the
+current are read every 200 ms on a background thread and the level moves
+between the steps of the counter with the ChargeCounterEstimator of
+SettingsLib, like on the lock screen. It passes charging=true, since the
 line shows only while charging, so the level moves from the first
 reading on instead of standing still until the fuel gauge first moves
-its counter (30 s after plug-in on the POCO X7 Pro); the capacity, the voltage, the
-charger type (/sys/class/power_supply/usb/real_type on Xiaomi kernels)
-and the time to full are read once a second. The text changes in place,
-without the fade of a rebound preference. When the battery is full, on
-hold or not charging, or the switch is off, the stock text shows.
+its counter (30 s after plug-in on the POCO X7 Pro). The capacity, the
+voltage, the charger type (/sys/class/power_supply/usb/real_type on
+Xiaomi kernels) and the time to full are read once a second. The text
+changes in place, without the fade of a rebound preference. When the
+battery is full, on hold or not charging, or the switch is off, the
+stock text shows.
 
 Battery information page:
 - voltage and temperature come from /sys/class/power_supply/battery

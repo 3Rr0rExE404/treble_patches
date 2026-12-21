@@ -1,4 +1,4 @@
-From 469c194a4f56b37bab412311598168c468141f3a Mon Sep 17 00:00:00 2001
+From fbbdb5095abe037717f03fa54d93762408e85af0 Mon Sep 17 00:00:00 2001
 From: "Christopher A. Williamson" <contact@chrisaw.io>
 Date: Thu, 19 Mar 2026 16:56:39 +0000
 Subject: [PATCH] SurfaceFlinger: restore mPropagateBackpressure and add treble
@@ -36,8 +36,6 @@ defaults to debug.sf.auto_latch_unsignaled.
 [24.0: the toggles came with "Stall GpuWork on kernels without
 gpu_work_period tracepoint", which has nothing to do with them
 (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  services/surfaceflinger/SurfaceFlinger.cpp | 21 +++++++++++++++++----
  services/surfaceflinger/SurfaceFlinger.h   |  1 +

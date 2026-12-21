@@ -1,4 +1,4 @@
-From 6314d47024f3baa79fd879dee6db208658497c71 Mon Sep 17 00:00:00 2001
+From 0c05f0be75b8010528e2f64cc87fee654b00273a Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Tue, 20 Oct 2026 22:02:08 +0300
 Subject: [PATCH] overlay: restore the samsung galaxy a14 framework and
@@ -9,8 +9,6 @@ A14 (treble-overlay-samsung-a14 and treble-overlay-samsung-a14-systemui),
 applied when ro.vendor.build.fingerprint matches the A14.
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  Samsung/A14-SystemUI/Android.mk            |   8 ++
  Samsung/A14-SystemUI/AndroidManifest.xml   |  10 ++

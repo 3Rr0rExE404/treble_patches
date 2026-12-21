@@ -1,4 +1,4 @@
-From 2c7805135dabebc68ce67f058249a53e0cd447a7 Mon Sep 17 00:00:00 2001
+From 57ecf7ad594c29d49285777f0df921387aa06390 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Tue, 27 Oct 2026 17:08:17 +0300
 Subject: [PATCH] vibrator: connect to the miui vibratorfeature hal on the
@@ -14,8 +14,6 @@ suppliers take the instance name. The native path already has the same
 fallback (frameworks/native "MIUI13 devices hide their vibrator HAL").
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../android/server/vibrator/VintfHalVibrator.java    | 12 +++++++++++-
  .../server/vibrator/VintfHalVibratorManager.java     |  9 +++++++++

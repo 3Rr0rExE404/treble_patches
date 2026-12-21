@@ -1,4 +1,4 @@
-From 8d3e9eb00bcae9db9cf301b9cacbed8654dc13e0 Mon Sep 17 00:00:00 2001
+From 3224ffb4c3878b1262bf92896f33053c3159bd4d Mon Sep 17 00:00:00 2001
 From: "Christopher A. Williamson" <contact@chrisaw.io>
 Date: Fri, 10 Apr 2026 00:38:55 +0100
 Subject: [PATCH] base: disable C2 input surface by default for GSI
@@ -21,8 +21,6 @@ on their builds.
 
 [24.0: power-mode-monitor.sh, which this patch also carried, is in its own
 patch now (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  base.mk | 1 +
  1 file changed, 1 insertion(+)

@@ -1,18 +1,19 @@
-From c3161eb2e0f3811efef9ec7d1a75b36f811f415b Mon Sep 17 00:00:00 2001
+From f4ffdb6a50f9cfc465936c10effea8234e5182f0 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Sun, 18 Oct 2026 02:19:44 +0300
 Subject: [PATCH] zygote: don't abort the native app zygote child when cgroup
  setup fails on legacy kernels
 
-The Rust zygote aborted the child of a native app zygote when it could
-not create the process cgroup, set the cpuset or scheduler policy, or
-check the capability bounding set. Legacy vendor kernels lack some of
-these cgroups, so those apps crashed at start. Log the errors and go on,
-as the Java zygote does with "Ignore cgroup creation errors".
+The Rust zygote (system/zygote) aborted a native application it forked
+(species android_native) when it could not create the process cgroup or
+set the cpuset or scheduler policy, and any forked child when it could
+not check the capability bounding set. Legacy vendor kernels lack some
+of these cgroups, so those apps crashed at start. Log the cgroup and
+policy errors and go on, as the Java zygote does with "Ignore cgroup
+creation errors"; a capability that cannot be checked counts as outside
+the bounding set.
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  zygote/src/child_process.rs          |  2 +-
  zygote/src/species/android_native.rs | 20 +++++++++++---------

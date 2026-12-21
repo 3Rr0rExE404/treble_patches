@@ -1,4 +1,4 @@
-From e07909115d92ab07a810c9ffa80d7785e1b8ca7e Mon Sep 17 00:00:00 2001
+From 113247ca45e4db74153ebc3cd5c100af77729381 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Fri, 23 Oct 2026 00:41:48 +0300
 Subject: [PATCH] fingerprint: turn vendor reported sensor swipes into system
@@ -13,8 +13,6 @@ emit those keys through a keylayout. Settings can then offer the swipe
 toggle even when no input device maps the navigation keys.
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../fingerprint/aidl/AidlResponseHandler.java |   7 +-
  .../aidl/FingerprintNavigation.java           | 193 ++++++++++++++++++

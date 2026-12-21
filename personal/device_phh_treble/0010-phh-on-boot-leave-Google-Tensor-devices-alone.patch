@@ -1,4 +1,4 @@
-From 241f2f6b33a2b03b11755fd9e2539019681d31ed Mon Sep 17 00:00:00 2001
+From c3a13e60f363ecd9c03cda7c7f50eac3f85f5f25 Mon Sep 17 00:00:00 2001
 From: harvey186 <harvey186@hotmail.com>
 Date: Thu, 7 May 2026 06:53:25 +0200
 Subject: [PATCH] phh-on-boot: leave Google Tensor devices alone
@@ -12,8 +12,6 @@ credential needs goes through it.
 
 [24.0: subject and description written for this tree (2026-12-20
 cleanup); the original subject was "bugfix_PIN_setup_Pixel_devices".]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  phh-on-boot.sh | 17 +++++++++++------
  1 file changed, 11 insertions(+), 6 deletions(-)

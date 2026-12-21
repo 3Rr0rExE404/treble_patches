@@ -1,4 +1,4 @@
-From 6a30d6a527d287bf42a0626cae24d205f6166439 Mon Sep 17 00:00:00 2001
+From b29dcd7392108da8ad3ea39f3cfa9cc8c1cf393b Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Wed, 28 Oct 2026 14:25:56 +0300
 Subject: [PATCH] SystemUI: move the keyguard indication text off the udfps
@@ -11,8 +11,6 @@ sensor if it fits above the navigation bar, and right above it
 otherwise.
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../sections/DefaultIndicationAreaSection.kt  | 80 +++++++++++++++++--
  1 file changed, 73 insertions(+), 7 deletions(-)

@@ -1,4 +1,4 @@
-From fc0e317b3442a8c67498b647bef33dd003837cf3 Mon Sep 17 00:00:00 2001
+From 65f85de70c1c851dc2cafffc562e7f2c18d452e7 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Thu, 8 Oct 2026 00:08:11 +0300
 Subject: [PATCH] treble_app: let the ims install button pick the phh or
@@ -25,8 +25,6 @@ INTERNET through Settings, so the direct HttpURLConnection download
 works without a manifest change. This build trusts the phh signature
 (PackageManagerServiceUtils), so the "-resigned" suffix matches what the
 removed services.jar reflection check returned here.]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  app/src/main/java/me/phh/treble/app/Ims.kt    |   8 +-
  .../java/me/phh/treble/app/ImsSettings.kt     | 139 ++++++++----------

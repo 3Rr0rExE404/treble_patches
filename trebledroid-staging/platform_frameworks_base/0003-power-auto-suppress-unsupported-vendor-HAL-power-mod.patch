@@ -1,4 +1,4 @@
-From ec14a802519ef9f9e96a866c0a80a895d0295be7 Mon Sep 17 00:00:00 2001
+From 710b3c9511ae47e6d9abf5ce94e868ca8fd282a5 Mon Sep 17 00:00:00 2001
 From: "Christopher A. Williamson" <contact@chrisaw.io>
 Date: Fri, 10 Apr 2026 00:40:21 +0100
 Subject: [PATCH] power: auto-suppress unsupported vendor HAL power modes
@@ -8,7 +8,8 @@ mechanism. Two layers of suppression:
 
 1. persist.sys.phh.blocked_power_modes (comma-separated mode IDs),
    filled by power-mode-monitor.sh from the "unknown type" errors that
-   some vendor HALs log. Re-read on each call until it stops changing.
+   some vendor HALs log. Read on every call; the set is rebuilt when
+   the value changes, so new entries apply right away.
 
 2. A runtime cache of the modes the HAL reports as unsupported through
    the PowerHalWrapper layer.
@@ -28,7 +29,6 @@ Squashed with:
 - power: keep sending the interactive mode to the vendor HAL
 
 Co-authored-by: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  ...droid_server_power_PowerManagerService.cpp | 47 +++++++++++++++++++
  1 file changed, 47 insertions(+)

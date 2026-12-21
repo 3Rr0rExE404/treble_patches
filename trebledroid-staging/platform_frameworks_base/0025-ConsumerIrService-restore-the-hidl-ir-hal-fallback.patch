@@ -1,4 +1,4 @@
-From be1391b486d8d12f2fe33457cd0fff81d856fb8f Mon Sep 17 00:00:00 2001
+From f99fd6111c07a5ca4e131b2d042a98333ab2c4e0 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Tue, 27 Oct 2026 16:35:30 +0300
 Subject: [PATCH] ConsumerIrService: restore the hidl ir hal fallback
@@ -12,8 +12,6 @@ frequencies. Goes with hardware/interfaces "ir: restore the hidl 1.0
 interface for legacy vendor hals".
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../com/android/server/ConsumerIrService.java | 26 ++++-
  .../server/utils/LazyJniRegistrar.java        |  3 +

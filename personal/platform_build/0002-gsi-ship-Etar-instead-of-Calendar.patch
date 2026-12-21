@@ -1,4 +1,4 @@
-From 4749ee056c96442d088c42cfd93905631755e8c2 Mon Sep 17 00:00:00 2001
+From 9742c74c284492d7e54e11ba7f49f1af55d17a55 Mon Sep 17 00:00:00 2001
 From: MisterZtr <andey2004586@gmail.com>
 Date: Wed, 22 Oct 2025 21:46:56 +0300
 Subject: [PATCH] gsi: ship Etar instead of Calendar
@@ -8,8 +8,6 @@ AOSP Calendar app.
 
 [24.0: subject and description written for this tree (2026-12-20
 cleanup); the original subject was "build-Prefer-Etar-over-Calendar".]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  target/product/gsi/Android.bp | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)

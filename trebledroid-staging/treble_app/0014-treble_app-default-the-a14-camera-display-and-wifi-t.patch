@@ -1,21 +1,19 @@
-From aeccad5b649843b24e5229c6f4a0e4df1b04792e Mon Sep 17 00:00:00 2001
+From 693b9c01e627e8d57743b94e13ddd8b4550c3dd8 Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Wed, 7 Oct 2026 20:36:16 +0300
 Subject: [PATCH] treble_app: default the a14 camera, display and wifi toggles
  on first boot
 
-On the Samsung Galaxy A14 (vendor fingerprint samsung/a14), turn on the
-toggles it needs once, on the first boot: double tap to wake, remosaic,
-60 fps video (also for the GrapheneOS camera), extra camera IDs, back
-microphone off, flash strength 5, linear brightness, no SAE upgrade, no
-SMSC patching, the SurfaceFlinger backpressure and unsignaled latching
-settings, headset detection through devinput and an eSCO transport unit
-size of 16. A flag keeps them from being applied again, so later changes
-stay.
+On the Samsung Galaxy A14 (vendor fingerprint samsung/<name>/a14), turn
+on the toggles it needs once, on the first boot: double tap to wake,
+remosaic, 60 fps video (also for the GrapheneOS camera), extra camera
+IDs, back microphone off, flash strength 5, linear brightness, no SAE
+upgrade, no SMSC patching, the SurfaceFlinger backpressure and
+unsignaled latching settings, headset detection through devinput and an
+eSCO transport unit size of 16. A flag keeps them from being applied
+again, so later changes stay.
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../main/java/me/phh/treble/app/Samsung.kt    | 25 +++++++++++++++++++
  1 file changed, 25 insertions(+)

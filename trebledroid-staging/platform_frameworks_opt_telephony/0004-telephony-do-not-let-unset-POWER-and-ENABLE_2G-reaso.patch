@@ -1,4 +1,4 @@
-From a4ce5ae186c7df61aed1bd8ef30927700f599827 Mon Sep 17 00:00:00 2001
+From 3ea32513d811b5150a0fc32e05921182962ab456 Mon Sep 17 00:00:00 2001
 From: doze-off <viniciussadxxx@gmail.com>
 Date: Fri, 20 Nov 2026 19:08:32 +0000
 Subject: [PATCH] telephony: do not let unset POWER and ENABLE_2G reasons
@@ -15,8 +15,6 @@ When POWER or ENABLE_2G has not been set, allow every network type.
 
 Squashed with:
 - telephony: Do not restrict LTE for unset ENABLE_2G allowed network types
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../com/android/internal/telephony/Phone.java  | 18 +++++++++++++++---
  1 file changed, 15 insertions(+), 3 deletions(-)

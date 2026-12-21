@@ -1,4 +1,4 @@
-From 4a7052f9fa07169a7b921527b564b14c4c537bad Mon Sep 17 00:00:00 2001
+From 4ca480db179ff1adb1a1f059000e83b17904f799 Mon Sep 17 00:00:00 2001
 From: "Christopher A. Williamson" <contact@chrisaw.io>
 Date: Thu, 12 Mar 2026 09:57:59 +0000
 Subject: [PATCH] Stall GpuWork on kernels without gpu_work_period tracepoint
@@ -16,8 +16,6 @@ crashing.
 [24.0: the SurfaceFlinger treble app toggles this patch also carried are in
 "SurfaceFlinger: restore mPropagateBackpressure and add treble app
 toggles" now (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  services/gpuservice/gpuwork/GpuWork.cpp | 9 +++++++++
  1 file changed, 9 insertions(+)

@@ -1,4 +1,4 @@
-From e7b85ba4ccc7569a4cab951b0e2c6a1be4889c8d Mon Sep 17 00:00:00 2001
+From 50dc8e5415dd14cbcfdb50f0594263ff2e41655a Mon Sep 17 00:00:00 2001
 From: "Christopher A. Williamson" <contact@chrisaw.io>
 Date: Fri, 10 Apr 2026 00:38:55 +0100
 Subject: [PATCH] power-mode-monitor: skip the power HAL modes the vendor HAL
@@ -9,8 +9,9 @@ they do not support (MediaTek mtkpower@impl, some Qualcomm and other
 HALs). power-mode-monitor.sh runs after boot_completed: 15 times, 10 s
 apart, it dumps all log buffers filtered with logcat -e setMode, adds
 the rejected modes to persist.sys.phh.blocked_power_modes, and
-PowerManagerService stops sending them on later boots. It keeps
-watching on every boot, so modes that show up late are added too.
+PowerManagerService stops sending them as soon as the property
+changes. It runs again on every boot, so modes that show up only later
+are added too.
 
 Squashed with:
 - power-mode-monitor: broaden detection and improve reliability
@@ -18,8 +19,6 @@ Squashed with:
 
 [24.0: split out of "base: disable C2 input surface by default for GSI",
 which carried the first version of the script (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  base.mk               |  1 +
  power-mode-monitor.sh | 58 +++++++++++++++++++++++++++++++++++++++++++

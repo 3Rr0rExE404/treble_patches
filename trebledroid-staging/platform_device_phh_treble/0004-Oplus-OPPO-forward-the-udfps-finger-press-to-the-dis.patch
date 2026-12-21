@@ -1,4 +1,4 @@
-From 27e9cd6bd35eb0694670b4b4feae09dff0e9fe92 Mon Sep 17 00:00:00 2001
+From 2b32fc502a929d9656163ee94d7c59e519d9a623 Mon Sep 17 00:00:00 2001
 From: Nazar Bilinskyi <nbilinskyi@gmail.com>
 Date: Fri, 6 Feb 2026 14:13:24 +0200
 Subject: [PATCH] Oplus/OPPO: forward the udfps finger press to the display
@@ -13,8 +13,6 @@ and up; vndk.rc hands every change to phh-prop-handler.sh, which writes
 it to whichever of the two nodes exists.
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  phh-prop-handler.sh | 16 ++++++++++++++++
  vndk.rc             |  3 +++

@@ -1,4 +1,4 @@
-From 41c0a719b68bbac57815e8bb821820f2d043ea3e Mon Sep 17 00:00:00 2001
+From 86313fe0d7dcf9cf294196d450c73186fac9ef5c Mon Sep 17 00:00:00 2001
 From: "Christopher A. Williamson" <contact@chrisaw.io>
 Date: Sun, 29 Mar 2026 23:54:13 +0100
 Subject: [PATCH] phh-on-boot: recover the USB gadget when the UDC fails to
@@ -21,7 +21,6 @@ Squashed with:
 - phh-on-boot: skip USB gadget reset on devices with fingerprint HAL
 
 Fixes: cawilliamson/treble_restlessos#31
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  phh-on-boot.sh | 33 +++++++++++++++++++++++++++++++++
  1 file changed, 33 insertions(+)
