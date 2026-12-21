@@ -10,7 +10,7 @@ HVCHG, DCP, ...). The vendor labels that node sysfs_usb_supply and only
 lets system_app read it; allow platform_app to search the power_supply
 directories and read the node. sysfs_batteryinfo files stay off limits.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  sepolicy/xiaomi.te | 6 ++++++
  1 file changed, 6 insertions(+)

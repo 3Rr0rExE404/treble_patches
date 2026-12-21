@@ -15,7 +15,7 @@ Probe AF_VSOCK first and leave the relay endpoint out when the kernel
 does not support it. The regular producer and consumer sockets keep
 working.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I3a3cb7ee4672585102390ceb22e8e9274489e824
 ---
  src/traced/service/service.cc | 16 ++++++++++++++++

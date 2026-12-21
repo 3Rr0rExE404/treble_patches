@@ -9,6 +9,8 @@ compaction_proactiveness on Galaxy A12s, dirty_writeback_centisecs
 on OPPO MT6370 devices).  replace individual strcmp checks with a
 single strncmp prefix match to handle all current and future
 /sys/vm/ conflicts.
+
+Co-authored-by: papacu <papacu@papacu.com>
 ---
  libsepol/cil/src/cil_post.c | 25 ++++++++-----------------
  1 file changed, 8 insertions(+), 17 deletions(-)

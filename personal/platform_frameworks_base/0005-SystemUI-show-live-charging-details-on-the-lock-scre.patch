@@ -25,7 +25,7 @@ in place, without the fade of a new indication or a restart of the
 rotation. AOD keeps the stock text and nothing refreshes with the screen
 off. persist.sys.phh.keyguard_charging_details=false turns it off.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I22ac5debbd75b36d8cdb67d6ccf28717b73baa1b
 ---
  ...ardIndicationRotateTextViewController.java |  18 +++

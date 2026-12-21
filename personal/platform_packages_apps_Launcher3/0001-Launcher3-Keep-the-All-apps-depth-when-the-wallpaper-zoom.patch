@@ -19,7 +19,7 @@ Keep the AOSP value (1.10) for the launcher's own calculation. The
 depth and blur behave as before, while the wallpaper itself stays
 unzoomed because the window manager still uses the framework value.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  quickstep/res/values/config.xml | 9 +++++----
  1 file changed, 5 insertions(+), 4 deletions(-)

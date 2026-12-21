@@ -12,7 +12,7 @@ Add "MediaTek in-call volume" to the Audio section, on by default and
 shown only when phh-on-data.sh detected a MediaTek audio HAL
 (sys.phh.mtk_audio_hal). It takes effect after a reboot.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/java/me/phh/treble/app/Misc.kt         | 6 ++++++
  app/src/main/java/me/phh/treble/app/MiscSettings.kt | 6 ++++++

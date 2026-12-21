@@ -22,7 +22,7 @@ only early_virtmgr is dropped, which runs only for vendor early VMs.
 The ranging, AiSeal, anomaly detector and NPU manager flips stay out:
 this tree keeps those modules and they stay idle on the GSI.]
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  .../mount_before_data_flag_values.textproto                   | 2 +-
  .../autonomous_repairing_initiation_flag_values.textproto     | 2 +-

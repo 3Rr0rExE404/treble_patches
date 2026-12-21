@@ -11,7 +11,7 @@ setting NetworkMonitor uses, so that a captive portal server chosen in
 the settings (such as the GrapheneOS one from the treble app) also
 covers this fallback. Without the setting nothing changes.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I6ce8bd4ccea85499f3902f6730ed05d4836cdd3d
 ---
  .../captiveportallogin/CaptivePortalLoginActivity.java      | 6 +++++-

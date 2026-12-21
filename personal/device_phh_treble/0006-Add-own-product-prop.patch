@@ -36,7 +36,7 @@ Reworked 2026-12-21 after checking the values on the POCO X7 Pro
 pm.dexopt.bg-dexopt=everything stays: the idle background dexopt job
 compiles apps fully instead of with speed-profile.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  product.prop | 27 +++++++++++++++++++++++++++
  1 file changed, 27 insertions(+)

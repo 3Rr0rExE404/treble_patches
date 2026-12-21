@@ -22,7 +22,7 @@ plat_pub_versioned.cil declares the type as well, which the on-device
 compile accepts like the other re-declared vendor types here) and give
 the daemon the directory and file access the vendor grants it on stock.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  sepolicy/file_contexts |  1 +
  sepolicy/samsung.te    | 12 ++++++++++++

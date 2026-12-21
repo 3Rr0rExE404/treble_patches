@@ -9,6 +9,10 @@ project quotas on old filesystems, disabled loop mapping in
 libfiemap and the dropped device tree fstab that legacy system-as-root
 devices mount vendor from. restore the legacy paths as one storage compatibility
 change.
+
+Co-authored-by: Pierre-Hugues Husson <phh@phh.me>
+Co-authored-by: Alberto Ponces <ponces26@gmail.com>
+Co-authored-by: signoreTNT <71853850+signoreTNT@users.noreply.github.com>
 ---
  fs_mgr.cpp                     |  15 ++++
  libfiemap/image_manager.cpp    |  30 +++----

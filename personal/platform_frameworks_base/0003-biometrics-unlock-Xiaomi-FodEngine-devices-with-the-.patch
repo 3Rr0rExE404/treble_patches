@@ -30,7 +30,7 @@ Ported from the SCREEN_OFF_UNLOCK option of the Mi FingerFix KernelSU
 module, which works on rodin; its log shows the wake-ups coming mostly
 from the key and sometimes only from fod_press_status.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: Ia0427b9db6eb9bb2641f6e6e6ff8ec1e6d32d182
 ---
  .../sensors/fingerprint/XiaomiFodState.java   | 148 ++++++++++++++++--

@@ -16,7 +16,7 @@ with its default level, and fall back to setTorchMode if the HAL refuses.
 This covers every setTorchMode caller: the power button torch, torch
 apps and gestures.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  .../common/CameraProviderManager.cpp            | 17 +++++++++++++++++
  1 file changed, 17 insertions(+)

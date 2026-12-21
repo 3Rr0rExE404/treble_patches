@@ -9,7 +9,7 @@ kernels: BpfHandler getsockoptTest() expects EPERM below 6.1 and gets
 EINVAL. With the property off or unset the real version is used, which
 is what kernels without backported 5.10 BPF features need.]
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I6a03d0355ecf1fccd339f15049665a6d0ed9229f
 ---
  loader/bpfloader.rs | 16 +++++++++++-----

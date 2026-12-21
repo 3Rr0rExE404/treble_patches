@@ -14,6 +14,8 @@ this change if you want to run GSIs on a locked bootloader.
 
 Combines the former 'Ignore dm-verity setup issues' and 'If AVB fails,
 ignore/disable AVB' patches.
+
+Co-authored-by: Pierre-Hugues Husson <phh@phh.me>
 ---
  init/first_stage_init.cpp          | 6 +++++-
  init/first_stage_mount.cpp         | 1 -

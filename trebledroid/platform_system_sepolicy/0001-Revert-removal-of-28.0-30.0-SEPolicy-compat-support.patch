@@ -10,6 +10,8 @@ vendor partitions shipping those old sepolicy versions.
 This reverts the upstream 'Remove 29.0 and 30.0 SEPolicy support' and
 'Remove 28.0 compat support' commits (combined from the two former
 revert patches).
+
+Co-authored-by: Pierre-Hugues Husson <phh@phh.me>
 ---
  Android.bp                                    |   24 +
  compat/Android.bp                             |  220 ++

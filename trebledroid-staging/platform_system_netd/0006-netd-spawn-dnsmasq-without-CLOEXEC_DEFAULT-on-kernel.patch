@@ -19,7 +19,7 @@ crash on some devices" dropped the flag on every kernel, which lets
 dnsmasq inherit netd's descriptors that are not close-on-exec on new
 kernels too. Reworked to keep it where it works.]
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  server/TetherController.cpp | 12 +++++++++++-
  1 file changed, 11 insertions(+), 1 deletion(-)

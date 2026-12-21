@@ -17,7 +17,7 @@ the filesystem of its image. Prebuilt APEXes (the CTS shim, ext4, and
 GApps' com.google.android.gmssystem.prodvic, erofs) keep what they were
 built with.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  lineage_arm64_bgN4.mk | 2 ++
  lineage_arm64_bgNE.mk | 3 +++

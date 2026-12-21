@@ -12,7 +12,7 @@ The default mode is not changed: it stays "Automatic", which keeps
 using the DNS server provided by the network, so local domains keep
 working unless the user picks a provider.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  res/layout/private_dns_mode_dialog.xml           |  4 ++++
  res/values/cm_strings.xml                        |  2 ++

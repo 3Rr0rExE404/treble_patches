@@ -14,7 +14,7 @@ Both data services now live in com.android.phone, so the cellular one is
 named explicitly. The overlay is mutable and off by default; the treble app
 turns it on together with the MTK IMS telephony overlay.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  MTK-IMS-IWLAN/Android.mk            | 8 ++++++++
  MTK-IMS-IWLAN/AndroidManifest.xml   | 8 ++++++++

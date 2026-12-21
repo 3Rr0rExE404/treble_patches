@@ -16,7 +16,7 @@ over two days, which no phone takes to charge, as unsupported so that
 BatteryStats estimates the time from the charge steps instead. Values
 in seconds are passed on unchanged.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: Ie5382341e1cd9b867c7f2d47f3b528dd77ab8f29
 ---
  .../com/android/server/BatteryService.java    | 48 ++++++++++++++++++-

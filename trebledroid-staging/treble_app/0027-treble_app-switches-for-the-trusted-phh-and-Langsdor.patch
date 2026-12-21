@@ -11,7 +11,7 @@ default, as before; turning one off takes the system rights away from
 apps signed with that key after the next reboot. The switches start
 from the current property values.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/java/me/phh/treble/app/Misc.kt         | 11 +++++++++++
  app/src/main/java/me/phh/treble/app/MiscSettings.kt |  2 ++

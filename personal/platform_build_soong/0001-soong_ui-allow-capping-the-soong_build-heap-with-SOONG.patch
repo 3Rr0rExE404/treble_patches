@@ -22,7 +22,7 @@ Only this one variable is added to the soong_build environment:
 bootstrap writes that map in random order, so several variables would
 change the command line and rerun soong_build on every build.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  ui/build/config.go | 24 ++++++++++++++++++++++++
  ui/build/soong.go  |  5 +++++

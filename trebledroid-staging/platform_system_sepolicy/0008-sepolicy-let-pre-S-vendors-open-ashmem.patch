@@ -21,7 +21,7 @@ it, cc8d671); kept as a separate patch. Seen on a Lenovo Tab M8 HD
 3Rr0rExE404/LineageOS_gsi#3. Compat files only load on vendors with the
 matching policy version, so vendors at 31.0 and newer are not affected.]
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  private/compat/28.0/28.0.compat.cil | 4 ++++
  private/compat/29.0/29.0.compat.cil | 4 ++++

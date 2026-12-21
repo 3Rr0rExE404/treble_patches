@@ -23,7 +23,7 @@ Based on the traffic_indicator_fallback switch of doze-off's
 treble_app_fork (511ead6d "Add rendering and performance controls"),
 renamed and inverted so that the switch is off by default.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/java/me/phh/treble/app/Misc.kt         |  5 +++++
  app/src/main/java/me/phh/treble/app/MiscSettings.kt | 13 +++++++++++++

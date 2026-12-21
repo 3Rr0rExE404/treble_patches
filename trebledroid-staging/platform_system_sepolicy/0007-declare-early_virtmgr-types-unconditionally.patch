@@ -29,7 +29,7 @@ compiles that mapping on vendors at API 202504 and older. Checked with
 checkpolicy, secilc and sepolicy_freeze_test.py, flag off and on; with
 the flag on the binary policy is unchanged.]
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  prebuilts/api/202604/public/early_virtmgr.te | 12 +++++-------
  public/early_virtmgr.te                      | 10 ++++------

@@ -1,6 +1,6 @@
 From 36bf4c4ffa22194270e2f1dd807e93fd955cf417 Mon Sep 17 00:00:00 2001
-From: doze-off <viniciussadxxx@gmail.com>
-Date: Sat, 28 Nov 2026 22:20:24 +0000
+From: "Christopher A. Williamson" <contact@chrisaw.io>
+Date: Mon, 28 Sep 2026 09:16:30 +0100
 Subject: [PATCH 3/4] connectivity: tolerate BPF-less legacy kernels
 
 [24.0: also turn the "Android 25Q4 requires kernel 5.10" gate into a
@@ -9,6 +9,8 @@ fatal: on 4.14-5.4 kernels netbpfload returned 7 before setting
 bpf.progs_loaded, so init waited on "wait_for_prop bpf.progs_loaded 1"
 (the 45s watchdog child is killed with the service process group on
 R+ vendors). The 23.2 version of this fix relaxed it as well.]
+
+Co-authored-by: doze-off <viniciussadxxx@gmail.com>
 ---
  bpf/headers/include/bpf/BpfUtils.h            |   2 +-
  bpf/loader/NetBpfLoad.cpp                     |  94 +++++++------

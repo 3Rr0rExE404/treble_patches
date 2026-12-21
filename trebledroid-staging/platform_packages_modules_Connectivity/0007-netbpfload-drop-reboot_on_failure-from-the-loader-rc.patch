@@ -9,6 +9,8 @@ boot logo.  the connectivity module already tolerates missing bpf
 support at runtime, so a failed load should degrade instead of
 rebooting.  remove the triggers from netbpfload.rc and the sdk
 compatibility rc files.
+
+Co-authored-by: doze-off <viniciussadxxx@gmail.com>
 ---
  bpf/loader/netbpfload.31rc | 1 -
  bpf/loader/netbpfload.33rc | 1 -

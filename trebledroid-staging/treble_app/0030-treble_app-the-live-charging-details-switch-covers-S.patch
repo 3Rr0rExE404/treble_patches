@@ -9,7 +9,7 @@ screen in place of its charging status, under the same
 persist.sys.phh.keyguard_charging_details switch. Rename the switch to
 "Live charging details" and say where the details show.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/res/xml/pref_misc.xml | 4 ++--
  1 file changed, 2 insertions(+), 2 deletions(-)

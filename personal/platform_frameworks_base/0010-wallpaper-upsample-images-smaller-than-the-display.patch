@@ -28,7 +28,7 @@ downsampled to it.
 
 The new size applies when a wallpaper is set.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: Ibc7a76c2efec56ee9e1e38ff6b3d4e202be6c828
 ---
  .../server/wallpaper/WallpaperCropper.java    | 29 ++++++++++++++-----

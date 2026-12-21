@@ -35,7 +35,7 @@ Battery information page:
 Squashed with:
 - Settings: count the charge right away on the battery page
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  res/values-pl/battery_info_live_strings.xml   |  20 ++
  res/values/battery_info_live_strings.xml      |  22 +++

@@ -12,6 +12,8 @@ securize path into phh-on-boot: configfs is not guaranteed to be
 mounted that early, so the rewrite silently no-op'd on a long tail of
 devices, and it does not need to sit in the boot-critical path.
 
+Co-authored-by: Alberto Ponces <ponces26@gmail.com>
+Co-authored-by: ahnet-69 <syedmusicrealise@gmail.com>
 ---
  base.mk             |   1 -
  phh-on-boot.sh      |  44 +++++++++++++++

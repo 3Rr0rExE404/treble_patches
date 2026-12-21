@@ -24,7 +24,7 @@ restarted: in the dark at the usual brightness 10 of 10 touches got the
 dim spot and unlocked at the first touch, and in a lit room 3 of 3 got
 the full spot and unlocked.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  rw-system.sh | 15 +++++++++++++++
  1 file changed, 15 insertions(+)

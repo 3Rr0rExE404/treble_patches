@@ -1,6 +1,6 @@
 From 5c4b4487eb0bb21a813d0098c31d84abef97d741 Mon Sep 17 00:00:00 2001
-From: "Christopher A. Williamson" <contact@chrisaw.io>
-Date: Mon, 16 Feb 2026 09:45:15 +0000
+From: MisterZtr <andey2004586@gmail.com>
+Date: Mon, 9 Dec 2024 06:06:39 +0300
 Subject: [PATCH 8/44] NetworkRegistrationInfo: conditionally force LTE
  carrier aggregation
 
@@ -10,6 +10,8 @@ connection will show as LTE+ (LTE-CA) in the status bar.
 
 This is useful on devices/carriers where carrier aggregation is active
 but not reported correctly by the baseband.
+
+Co-authored-by: Christopher A. Williamson <contact@chrisaw.io>
 ---
  .../java/android/telephony/NetworkRegistrationInfo.java      | 5 +++++
  1 file changed, 5 insertions(+)

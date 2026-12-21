@@ -19,7 +19,7 @@ vendor_displayfeature_device). ueventd creates the node when the driver
 registers it, like on HyperOS. Devices without a mi_display class are
 not affected.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I734dd3880c3b41316ad528c378aba8c05b06c391
 ---
  rootdir/ueventd.rc | 9 +++++++++

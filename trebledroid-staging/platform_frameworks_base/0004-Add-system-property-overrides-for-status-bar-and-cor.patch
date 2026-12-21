@@ -17,6 +17,9 @@ Properties:
   padding and rounded corner radius (set to >= 0 to enable)
 - persist.sys.phh.status_bar_padding_{start,end,top,bottom}:
   override status bar content padding on each edge
+
+Co-authored-by: Pierre-Hugues Husson <phh@phh.me>
+Co-authored-by: ChonDoit <thphantomblog@gmail.com>
 ---
  core/java/android/view/RoundedCorners.java    | 13 ++++++++
  .../systemui/shade/ShadeHeaderController.kt   |  5 ++-

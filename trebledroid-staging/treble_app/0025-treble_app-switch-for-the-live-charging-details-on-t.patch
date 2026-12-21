@@ -9,7 +9,7 @@ interface. It sets persist.sys.phh.keyguard_charging_details, which
 SystemUI reads on every refresh of the charging line, so it applies at
 once. The switch starts from the current property value.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/java/me/phh/treble/app/Misc.kt         | 6 ++++++
  app/src/main/java/me/phh/treble/app/MiscSettings.kt | 1 +

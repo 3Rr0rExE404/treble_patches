@@ -30,7 +30,7 @@ optimization exemption. A dialog offers a reboot at the end.
 The work runs on its own thread; leaving the screen keeps it going and
 the result shows as a toast. INTERNET is now declared explicitly.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/AndroidManifest.xml              |   1 +
  .../java/me/phh/treble/app/MicroGInstaller.kt | 344 ++++++++++++++++++

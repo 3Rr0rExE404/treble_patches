@@ -17,7 +17,7 @@ Only the bvN4 and bvNE targets get it: Google apps builds have the
 real Play services, which microG can't replace. Without F-Droid the
 files do nothing.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  fdroid/additional_repos.json |  9 +++++++++
  fdroid/additional_repos.xml  | 20 ++++++++++++++++++++

@@ -23,7 +23,7 @@ Squashed with:
 - lmkd: stay up without psi triggers only when the kernel has none
 
 Co-authored-by: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  lmkd.cpp | 44 +++++++++++++++++++++++++++++++++++++++++++-
  1 file changed, 43 insertions(+), 1 deletion(-)

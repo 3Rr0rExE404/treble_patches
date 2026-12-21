@@ -13,7 +13,7 @@ Give Wi-Fi Calling its own switch, off by default. On the first start
 after the update it takes the current persist.dbg.wfc_avail_ovr value,
 so nothing changes until the user flips it.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/java/me/phh/treble/app/Ims.kt         | 11 ++++++++++-
  app/src/main/java/me/phh/treble/app/ImsSettings.kt |  1 +

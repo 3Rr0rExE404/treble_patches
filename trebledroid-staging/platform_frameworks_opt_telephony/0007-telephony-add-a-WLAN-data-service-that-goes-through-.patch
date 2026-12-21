@@ -14,7 +14,7 @@ the WLAN transport gets a separate service instance and the cellular
 provider is never shared or removed. An overlay selects it through
 config_wlan_data_service_class.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I0b01cbc98217b73b68522cf12e9fbb3cf863a7b8
 ---
  .../telephony/data/IwlanRilDataService.java   | 23 +++++++++++++++++++

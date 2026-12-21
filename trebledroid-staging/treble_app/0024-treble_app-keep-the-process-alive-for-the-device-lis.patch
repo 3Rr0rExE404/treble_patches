@@ -36,7 +36,7 @@ that this tree does not carry; here it shows only where the foreground
 service is needed.]
 
 Co-authored-by: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/AndroidManifest.xml              | 15 +++---
  .../java/me/phh/treble/app/EntryService.kt    | 53 ++++++++++++++++++-

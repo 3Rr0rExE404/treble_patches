@@ -20,7 +20,7 @@ LE calls keep host-side volume and are left alone.
 Tested on a POCO X7 Pro (MT6899) by sending the parameter to the HAL by
 hand during a call: level 1 is quiet and level 7 is loud on the earpiece.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I4a6f13934399fe8434b5a29a52efa330314a9799
 ---
  .../managerdefault/AudioPolicyManager.cpp     | 28 +++++++++++++++++++

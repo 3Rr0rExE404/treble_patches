@@ -39,7 +39,7 @@ extension is not present.
 Ported from the Mi FingerFix KernelSU module, which works on rodin with
 the HyperOS OS3.0 vendor and the LineageOS 23.2 GSI.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: Ibc01acd909b0f44a45833ac66eaca4e107ba3a86
 ---
  services/core/Android.bp                      |   1 +

@@ -25,7 +25,7 @@ position masks have no bits 0x1 and 0x2, so the custom bit-mask path
 returns no layout for it either. The fallback only runs for position
 masks after the predefined layouts did not match.]
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  media/audioaidlconversion/AidlConversionCppNdk.cpp | 13 +++++++++++++
  1 file changed, 13 insertions(+)

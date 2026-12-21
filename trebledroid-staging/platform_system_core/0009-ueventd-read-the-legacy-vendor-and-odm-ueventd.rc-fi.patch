@@ -18,7 +18,7 @@ Read the legacy files again after /system/etc/ueventd.rc, in the old
 order, whenever they exist. Do not depend on
 ro.product.first_api_level, which a GSI cannot rely on.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I565b956082ed03e489d0bc0784a4facf6c434c19
 ---
  init/ueventd.cpp | 19 ++++++++++++++++++-

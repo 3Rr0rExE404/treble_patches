@@ -18,7 +18,7 @@ off by default so the phone behaves like stock LineageOS:
 Turning a switch off clears its settings, which brings the defaults
 back.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/java/me/phh/treble/app/Misc.kt   | 21 +++++++++++++++++++
  .../java/me/phh/treble/app/MiscSettings.kt    |  2 ++

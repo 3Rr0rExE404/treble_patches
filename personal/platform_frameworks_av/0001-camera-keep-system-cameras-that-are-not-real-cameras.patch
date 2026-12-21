@@ -16,7 +16,7 @@ and crashes on the missing STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES.
 Keep a system camera system-only unless it is BACKWARD_COMPATIBLE, so
 the switch still exposes usable lenses and nothing else.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I964745ef1a48e51feeb718089d01c68571e20f04
 ---
  .../common/CameraProviderManager.cpp          | 23 +++++++++++++------

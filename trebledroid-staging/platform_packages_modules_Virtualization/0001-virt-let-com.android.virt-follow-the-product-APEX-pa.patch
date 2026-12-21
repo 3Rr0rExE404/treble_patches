@@ -19,7 +19,7 @@ Drop the forced payload type and its erofs options, so the APEX uses
 the product default like every other one: ext4 on the ext4 GSI targets,
 erofs where the product asks for erofs.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: Icfc22178d57703f36a481cbf9358c988fed2ea95
 ---
  build/apex/Android.bp | 9 +++++----

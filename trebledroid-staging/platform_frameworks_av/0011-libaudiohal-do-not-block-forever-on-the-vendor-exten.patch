@@ -14,7 +14,7 @@ Poll for up to five seconds instead and carry on without vendor
 parameters if the service is not there, which is how audio behaves when
 the property is not set.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: If712bc4acdeee17e6bd61c50f4e24ae4f6490018
 ---
  media/libaudiohal/impl/DevicesFactoryHalAidl.cpp | 14 ++++++++++++--

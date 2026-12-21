@@ -10,7 +10,7 @@ the same time can return each other's tags. Use strtok_r() like the AOSP
 Bluetooth audio HAL this code was copied from, and drop the redundant
 std::move() around the returned temporaries (-Wpessimizing-move).
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  bluetooth/audio/hw/device_port_proxy.cc | 9 +++++----
  1 file changed, 5 insertions(+), 4 deletions(-)

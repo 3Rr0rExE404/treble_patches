@@ -18,7 +18,7 @@ disabled: audioserver only uses it when
 ro.audio.ihaladaptervendorextension_enabled is set, so whatever sets the
 property starts the service as well.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I0e0551fee553d47e20ceffe4a827ebed23581a47
 ---
  .../audioparameterparser/ParameterParser.cpp  | 44 +++++++++----------

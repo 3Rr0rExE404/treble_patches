@@ -36,6 +36,8 @@ defaults to debug.sf.auto_latch_unsignaled.
 [24.0: the toggles came with "Stall GpuWork on kernels without
 gpu_work_period tracepoint", which has nothing to do with them
 (2026-12-20 cleanup).]
+
+Co-authored-by: doze-off <viniciussadxxx@gmail.com>
 ---
  services/surfaceflinger/SurfaceFlinger.cpp | 21 +++++++++++++++++----
  services/surfaceflinger/SurfaceFlinger.h   |  1 +

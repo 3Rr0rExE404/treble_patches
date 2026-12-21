@@ -18,7 +18,7 @@ cp2a inherits, so every build takes this path.]
 
 Assisted-by: LLM
 Signed-off-by: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  .../server/vibrator/DeviceAdapter.java        | 16 ++++++++++++--
  .../android/server/vibrator/HalVibration.java | 21 +++++++++++++++++++

@@ -9,7 +9,7 @@ screen", on by default. It sets persist.sys.phh.keyguard_charging_pin,
 which SystemUI reads to keep the charging line on screen while the
 phone charges instead of rotating it with the owner info.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/java/me/phh/treble/app/Misc.kt         | 6 ++++++
  app/src/main/java/me/phh/treble/app/MiscSettings.kt | 1 +

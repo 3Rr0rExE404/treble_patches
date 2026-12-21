@@ -25,7 +25,7 @@ from recovery in /sys/fs/pstore/console-ramoops*. When the boot
 completes later, authentication goes back on and adbd restarts. A
 normal boot is not affected.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  base.mk                |   1 +
  phh-boot-adb.sh        | 104 +++++++++++++++++++++++++++++++++++++++++

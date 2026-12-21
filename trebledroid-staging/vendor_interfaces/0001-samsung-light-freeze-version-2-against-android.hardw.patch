@@ -20,7 +20,7 @@ with system/tools/aidl/build/hash_gen.sh) and HwLightState has the same
 fields in light V1 and V3, so a V2 client talks to the V1 vendor HAL
 exactly like before.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  aidl/vendor/samsung/hardware/light/Android.bp |  6 ++++-
  .../vendor.samsung.hardware.light/2/.hash     |  1 +

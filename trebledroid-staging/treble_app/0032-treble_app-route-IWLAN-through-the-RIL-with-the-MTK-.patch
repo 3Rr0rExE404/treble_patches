@@ -19,7 +19,7 @@ Tested on a POCO X7 Pro (Dimensity 8400) with the same routing set up by
 hand: a call in airplane mode over Wi-Fi, and an LTE to Wi-Fi handover
 accepted by the modem followed by a call on Wi-Fi.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/java/me/phh/treble/app/Ims.kt | 3 +++
  1 file changed, 3 insertions(+)

@@ -35,7 +35,7 @@ to stand at 80.89% for 31 s.
 Squashed with:
 - SystemUI: count the charge right away while the battery charges
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  .../fuelgauge/ChargeCounterEstimator.java     | 114 ++++++++++++++++++
  .../KeyguardIndicationController.java         |  17 ++-

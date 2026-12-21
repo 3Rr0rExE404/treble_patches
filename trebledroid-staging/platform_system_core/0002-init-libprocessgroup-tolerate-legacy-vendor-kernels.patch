@@ -18,6 +18,7 @@ reject unknown v1 mount options, causing cpuset v1 mounts to fail outright
 on 4.4/4.9 devices. retry the mount without cpuset_v2_mode before giving
 up, mirroring the memory_recursiveprot retry already used for the v2 hierarchy.
 
+Co-authored-by: Yumi Yukimura <me.cafebabe@gmail.com>
 ---
  init/selinux.cpp                           | 197 ++++++++++++++++++++-
  libprocessgroup/setup/cgroup_map_write.cpp |  98 +++++++++-

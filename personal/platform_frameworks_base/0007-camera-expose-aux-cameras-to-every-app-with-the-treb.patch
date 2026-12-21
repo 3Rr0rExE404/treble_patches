@@ -21,7 +21,7 @@ persist.sys.phh.include_all_cameras is set, which covers both
 Camera.getNumberOfCameras() and CameraManager.getCameraIdList().
 Nothing changes with the switch off.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I16b2b2e0354d0b629d01fefdebdec5c97ef89e77
 ---
  core/java/android/hardware/Camera.java | 3 +++

@@ -1,8 +1,9 @@
 From 6db3f3d9ecf5b4537e3d5f6540fe713ce8bf1baf Mon Sep 17 00:00:00 2001
-From: doze-off <viniciussadxxx@gmail.com>
-Date: Sat, 28 Nov 2026 14:12:31 +0000
+From: Pierre-Hugues Husson <phh@phh.me>
+Date: Wed, 26 Oct 2022 18:11:10 -0400
 Subject: [PATCH 2/4] Support non-working BPF maps on old BPF-less kernel
 
+Co-authored-by: doze-off <viniciussadxxx@gmail.com>
 ---
  bpf/headers/include/bpf/BpfMap.h              | 19 +++--
  bpf/loader/NetBpfLoad.cpp                     | 85 ++++++++-----------

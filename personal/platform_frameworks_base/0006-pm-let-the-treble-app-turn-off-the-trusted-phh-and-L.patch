@@ -15,7 +15,7 @@ in doesSignatureMatchPHH(), both true by default so nothing changes
 unless the treble app turns a key off. New installs follow at once,
 installed apps at the next boot scan.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: Ibef567a4fdb8ebce69cba1dbd1b2404c8cdcf070
 ---
  .../server/pm/PackageManagerServiceUtils.java      | 14 +++++++++++---

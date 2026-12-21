@@ -10,7 +10,7 @@ notification unconditionally", which also snoozes SD cards.]
 
 Co-authored-by: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Signed-off-by: Chara <bionichuman07@gmail.com>
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  .../systemui/usb/StorageNotification.java     | 62 +++++++++++++++++++
  1 file changed, 62 insertions(+)

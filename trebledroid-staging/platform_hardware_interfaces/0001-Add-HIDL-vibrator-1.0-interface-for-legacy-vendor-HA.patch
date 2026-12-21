@@ -1,6 +1,6 @@
 From 3b7b68e6d776a30eaf81aff2105ecd7e377fca01 Mon Sep 17 00:00:00 2001
-From: doze-off <viniciussadxxx@gmail.com>
-Date: Sat, 28 Nov 2026 07:23:50 +0000
+From: "Christopher A. Williamson" <contact@chrisaw.io>
+Date: Wed, 4 Feb 2026 15:48:15 +0000
 Subject: [PATCH] Add HIDL vibrator 1.0 interface for legacy vendor HAL
  compatibility
 
@@ -13,6 +13,8 @@ compatibility matrices (fcm_exclude), since no matrix lists it. The
 framework itself reaches vibrator HALs only through AIDL.
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
+
+Co-authored-by: doze-off <viniciussadxxx@gmail.com>
 ---
  .../exclude/fcm_exclude.cpp                   |  1 +
  vibrator/1.0/Android.bp                       | 15 ++++

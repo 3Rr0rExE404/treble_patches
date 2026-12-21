@@ -29,7 +29,7 @@ to off, so that holding the status bar does nothing until the finger
 slides. With the long press expansion on, a long press that expands the
 shade ends the brightness gesture.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  .../NotificationPanelViewController.java      |  55 +++++++
  .../shade/StatusBarBrightnessControl.java     | 148 ++++++++++++++++++

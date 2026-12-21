@@ -24,7 +24,7 @@ and keeps the LED driver set up, and only a write of 0 undoes it, so 0 is
 written after a boosted torch is switched off. Not when a camera opens,
 because the camera HAL sets the driver up again then.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/src/main/java/me/phh/treble/app/Xiaomi.kt |   4 +
  .../java/me/phh/treble/app/XiaomiSettings.kt  |   7 +

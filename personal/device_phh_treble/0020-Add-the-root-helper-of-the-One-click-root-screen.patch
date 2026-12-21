@@ -33,7 +33,7 @@ content is not in a backup's SHA256SUMS. lkm refuses any installed
 root, kernel everything but a Wild kernel. The log goes to the app's directory and
 the result to sys.phh.root.done (<id>:0 or <id>:1).
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  base.mk                |   1 +
  phh-root.sh            | 197 +++++++++++++++++++++++++++++++++++++++++

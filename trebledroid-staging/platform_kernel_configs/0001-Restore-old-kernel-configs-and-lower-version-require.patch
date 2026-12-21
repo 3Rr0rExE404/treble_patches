@@ -16,6 +16,10 @@ available on older kernel point releases.
 Lower s/android-4.19 minlts from 4.19.191 to 4.19.127 for MediaTek
 devices that ship 4.19 kernels at earlier point releases.
 
+Co-authored-by: Bruno Martins <bgcngm@gmail.com>
+Co-authored-by: LuK1337 <priv.luk@gmail.com>
+Co-authored-by: techyminati <techyminati@outlook.com>
+Co-authored-by: doze-off <viniciussadxxx@gmail.com>
 Change-Id: Id8e1df272b30ff60d02a650eb2b644fff4668688
 ---
  p/android-4.4/Android.bp                      |  28 ++

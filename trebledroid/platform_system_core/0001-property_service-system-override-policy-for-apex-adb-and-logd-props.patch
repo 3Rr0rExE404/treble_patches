@@ -27,6 +27,8 @@ system override adb/secure props', 'Allow apex on > 5.0 kernels', 'Keep
 our own version of ro.logd.kernel', 'Keep capex when there are vendor
 apexes' and 'When setting ro.apex.updatable, actually set the value'
 patches, which all shape the same override-policy chain.
+
+Co-authored-by: Pierre-Hugues Husson <phh@phh.me>
 ---
  init/property_service.cpp | 38 +++++++++++++++++++++++++++++++++++---
  1 file changed, 35 insertions(+), 3 deletions(-)

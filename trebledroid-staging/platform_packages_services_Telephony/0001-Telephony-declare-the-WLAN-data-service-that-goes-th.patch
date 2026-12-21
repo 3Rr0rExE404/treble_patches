@@ -13,7 +13,7 @@ data services in com.android.phone that lookup takes the highest priority
 match, so the new one gets priority -1 and the cellular binding still
 lands on CellularDataService.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 Change-Id: I295dbd522757226135d32a87ec9203faffef2f84
 ---
  AndroidManifest.xml | 9 +++++++++

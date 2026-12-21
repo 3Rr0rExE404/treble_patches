@@ -22,7 +22,7 @@ Android 17 tree ship JDK 21 (prebuilts/jdk has 8, 21 and 25).
 Tested: ./treble_app/build.sh from the source root builds and signs
 TrebleApp.apk (me.phh.treble.app, platform certificate) with JDK 21.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  app/build.gradle                         |  1 +
  app/src/main/AndroidManifest.xml         |  1 -

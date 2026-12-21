@@ -40,7 +40,7 @@ one, LKM is off; KernelSU set up some other way, Magisk and APatch turn
 both off. The screen only shows on GKI 2.0 kernels and on images that
 have phh-root.sh.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Assisted-by: LLM - Claude Opus 5.5
 ---
  .../java/me/phh/treble/app/OneClickRoot.kt    | 659 ++++++++++++++++++
  .../me/phh/treble/app/OneClickRootSettings.kt | 251 +++++++
