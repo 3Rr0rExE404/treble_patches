@@ -1,0 +1,1031 @@
+From 162ed008680e9d798fcfe2fe95a679801a6aa357 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 17:25:33 +0100
+Subject: [PATCH] treble_app: one click root with KernelSU Next
+
+A "One click root" screen roots GKI 2.0 phones (5.10 and later, with
+the android release in the kernel version) with KernelSU Next, in one
+of two ways:
+
+- LKM: the stock kernel stays. The latest official KernelSU Next
+  manager is installed from github.com/KernelSU-Next, and its ksud
+  patches init_boot (boot on android12 KMIs) with the module for the
+  KMI and flashes it, like the Direct install of the manager. Offered
+  only when that release has a module for the KMI.
+- GKI: the newest Wild kernel for the KMI (KernelSU Next built in) is
+  flashed to boot with its AnyKernel3 package, and the KernelSU Next
+  manager of that Wild GKI release is installed (the normal build, not
+  the spoofed one). On Samsung, OnePlus and Tensor Pixel phones Wild
+  builds kernels for the phone itself; the user picks one of those or
+  the generic kernel, the phone's own coming first.
+
+The image has no su, so phh-root.sh does the flashing as root (personal
+device_phh_treble patch). It goes in two steps. Once the downloads are
+checked, the boot images of the current slot (boot, init_boot,
+vendor_boot, vendor_kernel_boot, dtbo, vbmeta, those the phone has) are
+saved with their SHA-256 sums to a new folder in Documents/OneClickRoot,
+and a dialog lists them and asks the user to copy them to a computer.
+Only after that the manager is installed and the phone flashed. Leaving
+the screen keeps that step waiting; cancel removes the downloads and
+keeps the backup.
+
+Downloads are checked against the SHA-256 digest GitHub keeps for each
+release asset, and the manager against the KernelSU Next signing
+certificate, which both the official and the Wild managers use and
+which the kernel side expects. An installed manager with another
+signature stops the install.
+
+When root is already there: a Wild kernel can be updated to the newest
+one, LKM is off; KernelSU set up some other way, Magisk and APatch turn
+both off. The screen only shows on GKI 2.0 kernels and on images that
+have phh-root.sh.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../java/me/phh/treble/app/OneClickRoot.kt    | 659 ++++++++++++++++++
+ .../me/phh/treble/app/OneClickRootSettings.kt | 251 +++++++
+ .../me/phh/treble/app/SettingsActivity.kt     |   3 +
+ app/src/main/res/xml/pref_headers.xml         |   3 +
+ app/src/main/res/xml/pref_oneclickroot.xml    |  11 +
+ 5 files changed, 927 insertions(+)
+ create mode 100644 app/src/main/java/me/phh/treble/app/OneClickRoot.kt
+ create mode 100644 app/src/main/java/me/phh/treble/app/OneClickRootSettings.kt
+ create mode 100644 app/src/main/res/xml/pref_oneclickroot.xml
+
+diff --git a/app/src/main/java/me/phh/treble/app/OneClickRoot.kt b/app/src/main/java/me/phh/treble/app/OneClickRoot.kt
+new file mode 100644
+index 0000000..f136ab4
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/OneClickRoot.kt
+@@ -0,0 +1,659 @@
++package me.phh.treble.app
++
++import android.app.PendingIntent
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
++import android.content.pm.PackageInfo
++import android.content.pm.PackageInstaller
++import android.content.pm.PackageManager
++import android.media.MediaScannerConnection
++import android.os.Handler
++import android.os.Looper
++import android.os.SystemProperties
++import android.util.Log
++import android.widget.Toast
++import org.json.JSONObject
++import java.io.File
++import java.io.IOException
++import java.net.HttpURLConnection
++import java.net.URL
++import java.security.MessageDigest
++import java.security.SecureRandom
++import java.util.concurrent.LinkedBlockingQueue
++import java.util.concurrent.TimeUnit
++import java.util.zip.ZipFile
++
++/**
++ * Roots GKI 2.0 phones with KernelSU Next, in one of two ways:
++ *  - LKM: the stock kernel stays, KernelSU Next is loaded as a module from a patched init_boot
++ *    (boot on android12 KMIs). The official KernelSU Next manager is installed and its ksud
++ *    patches and flashes the image.
++ *  - GKI: the latest Wild kernel for the KMI (KernelSU Next built in) is flashed to boot with its
++ *    AnyKernel3 package, and the KernelSU Next manager of that Wild release is installed. On
++ *    Samsung, OnePlus and Tensor Pixel phones the user can pick the Wild kernel made for them.
++ *
++ * The image has no su: the flashing is done by /system/bin/phh-root.sh, which init runs as root
++ * when sys.phh.root.request is set. It works in two parts: first the downloads and a backup of the
++ * boot images of the current slot to Documents/OneClickRoot; the user is asked to copy those to a
++ * computer, and only then the manager is installed and the phone flashed. The helper refuses to
++ * write a partition whose content is not in a backup.
++ * Downloads are checked against the SHA-256 digest GitHub keeps for every release asset, and the
++ * manager against the KernelSU Next signing certificate.
++ */
++object OneClickRoot {
++    private const val TAG = "PHH-OneClickRoot"
++
++    const val KSUN_PKG = "com.rifsxd.ksunext"
++
++    // SHA-256 of the KernelSU Next signing certificate (CN=Rifat Azad, O=KernelSU-Next). The
++    // official manager and the managers of the Wild releases are signed with it, and the kernel
++    // side only takes a manager with this signature.
++    private const val KSUN_CERT = "79e590113c4c4c0c222978e413a5faa801666957b1212a328e46c00c69821bf7"
++
++    private const val KSUN_RELEASE = "https://api.github.com/repos/KernelSU-Next/KernelSU-Next/releases/latest"
++    private const val WILD_GKI = "https://api.github.com/repos/WildKernels/GKI_KernelSU_SUSFS/releases/latest"
++    private const val WILD_SAMSUNG = "https://api.github.com/repos/WildKernels/Samsung_KernelSU_SUSFS/releases/latest"
++    private const val WILD_ONEPLUS = "https://api.github.com/repos/WildKernels/OnePlus_KernelSU_SUSFS/releases/latest"
++    private const val WILD_PIXEL = "https://api.github.com/repos/WildKernels/Sultan_KernelSU_SUSFS/releases/latest"
++
++    private const val HELPER = "/system/bin/phh-root.sh"
++    private const val REQUEST_PROP = "sys.phh.root.request"
++    private const val DONE_PROP = "sys.phh.root.done"
++
++    // The manager APK of a release, not the "-spoofed" build with a random package name
++    private val MANAGER_APK = Regex("KernelSU_Next_v[^_]*_(\\d+)-release\\.apk")
++    // 6.6.144-android15-lts-KernelSU-Next-AnyKernel3.zip, 6.6.143-android15-2026-10-...
++    private val GKI_ZIP = Regex("(\\d+)\\.(\\d+)\\.(\\d+)-android(\\d+)-(\\d{4}-\\d{2}|lts)-KernelSU-Next-AnyKernel3\\.zip")
++    // SM-S918B-Oneui8-KSUN33760-SUSFS-...-AnyKernel3.zip, SM-A146P-Oneui7-Mediatek-KSUN...
++    private val SAMSUNG_ZIP = Regex("(SM-[A-Z0-9]+)-(Oneui[0-9.]+|LOS[0-9.]+)(-[A-Za-z]+)?-KSUN\\d+-.*-AnyKernel3\\.zip")
++    // AK3_OP12_A16_android14-6.1.141_KSUN_33497_SuSFS_v2.4.0.zip
++    private val ONEPLUS_ZIP = Regex("AK3_(.+)_A(\\d+)_android(\\d+)-(\\d+)\\.(\\d+)\\.(\\d+)_KSUN_\\d+_SuSFS_v[0-9.]+\\.zip")
++    // zuma-a16-wksu-susfs-anykernel3-v2.0.0-r12.zip
++    private val PIXEL_ZIP = Regex("(gs201|zuma|zumapro)-a(\\d+)-wksu-susfs-anykernel3-.*\\.zip")
++    private val KERNEL_VERSION = Regex("(\\d+)\\.(\\d+)\\.(\\d+)-android(\\d+)-.*")
++
++    class Kmi(val android: Int, val major: Int, val minor: Int, val sublevel: Int) {
++        val name get() = "android$android-$major.$minor"
++    }
++
++    class Asset(val name: String, val url: String, val sha256: String, val size: Long)
++
++    class KernelChoice(val label: String, val asset: Asset, val vendor: Boolean)
++
++    class Status(lines: List<String>) {
++        private val values = lines.mapNotNull {
++            val i = it.indexOf('=')
++            if (i > 0) it.substring(0, i) to it.substring(i + 1) else null
++        }
++        fun get(key: String) = values.firstOrNull { it.first == key }?.second ?: ""
++        /** none, wild (a Wild kernel, KernelSU built in), kernelsu, magisk or apatch */
++        val root get() = get("root")
++        val kernel get() = get("kernel")
++    }
++
++    fun describe(root: String) = when (root) {
++        "none" -> "not rooted"
++        "wild" -> "Wild kernel (KernelSU Next built in)"
++        "kernelsu" -> "KernelSU"
++        "magisk" -> "Magisk"
++        "apatch" -> "APatch"
++        else -> "unknown"
++    }
++
++    /**
++     * The first part is done: the downloads are checked and the boot images of the current slot are
++     * in [backup] (under /sdcard). Nothing is flashed until [flashPending].
++     */
++    class Pending(val action: String, val backup: String, val images: List<String>, val target: String,
++                  val managerApk: File?, val kernelSha256: String?)
++
++    interface Listener {
++        fun onProgress(text: String)
++        /** The user copies the images, then [flashPending] or [cancelPending]. */
++        fun onBackedUp(pending: Pending)
++        fun onDone(error: String?)
++    }
++
++    @Volatile var listener: Listener? = null
++    @Volatile var pending: Pending? = null
++        private set
++    @Volatile var running = false
++        private set
++    @Volatile var progress = ""
++        private set
++
++    private val main = Handler(Looper.getMainLooper())
++    // phh-root.sh takes one request at a time
++    private val helperLock = Any()
++
++    /** The KMI of a GKI 2.0 kernel (5.10 and later), from the kernel version. */
++    fun kmi(): Kmi? {
++        val m = KERNEL_VERSION.matchEntire(System.getProperty("os.version") ?: "") ?: return null
++        val (major, minor, sublevel, android) = m.destructured
++        val kmi = Kmi(android.toInt(), major.toInt(), minor.toInt(), sublevel.toInt())
++        if (kmi.major < 5 || (kmi.major == 5 && kmi.minor < 10)) return null
++        return kmi
++    }
++
++    /** Only GKI 2.0 phones, and only on images that have the root helper. */
++    fun available() = kmi() != null && File(HELPER).exists()
++
++    private fun workDir(ctxt: Context): File {
++        val dir = File(ctxt.filesDir, "oneclickroot")
++        dir.mkdirs()
++        return dir
++    }
++
++    private fun report(text: String) {
++        progress = text
++        main.post { listener?.onProgress(text) }
++    }
++
++    private fun runTask(ctxt: Context, work: (Context) -> Unit, done: (Context) -> Unit) {
++        if (running) return
++        running = true
++        progress = "Starting..."
++        val app = ctxt.applicationContext
++        Thread {
++            val error = try {
++                work(app)
++                null
++            } catch (e: Exception) {
++                Log.e(TAG, "One click root failed", e)
++                e.message ?: e.toString()
++            }
++            main.post {
++                running = false
++                if (error == null) {
++                    done(app)
++                    return@post
++                }
++                val l = listener
++                if (l != null) l.onDone(error)
++                else Toast.makeText(app, "One click root failed: $error", Toast.LENGTH_LONG).show()
++            }
++        }.start()
++    }
++
++    private fun backedUp(ctxt: Context) {
++        val p = pending ?: return
++        val l = listener
++        if (l != null) {
++            l.onBackedUp(p)
++        } else {
++            Toast.makeText(ctxt, "Your original images are in ${p.backup}. Copy them to a computer, " +
++                    "then open One click root again to go on.", Toast.LENGTH_LONG).show()
++        }
++    }
++
++    /** Second part: installs the manager and flashes. */
++    fun flashPending(ctxt: Context) = runTask(ctxt, { app ->
++        val p = pending ?: throw IOException("nothing to flash, start again")
++        try {
++            installManager(app, p.managerApk)
++            helper(app, p.action, if (p.kernelSha256 != null) mapOf("sha256" to p.kernelSha256) else emptyMap())
++        } finally {
++            p.managerApk?.delete()
++            File(workDir(app), "kernel.zip").delete()
++            pending = null
++        }
++    }) { app ->
++        val l = listener
++        if (l != null) l.onDone(null)
++        else Toast.makeText(app, "Root installed, reboot to finish", Toast.LENGTH_LONG).show()
++    }
++
++    /** The user did not go on: the downloads go, the backup stays. */
++    fun cancelPending(ctxt: Context) {
++        if (running) return
++        pending?.managerApk?.delete()
++        File(workDir(ctxt), "kernel.zip").delete()
++        pending = null
++    }
++
++    // ---- root helper ----
++
++    /**
++     * Runs an action of phh-root.sh and waits for it. Lines of its log that start with "step="
++     * and the ui_print lines of AnyKernel3 are reported as progress.
++     */
++    private fun helper(ctxt: Context, action: String, extra: Map<String, String> = emptyMap(),
++                       timeoutMs: Long = 15 * 60 * 1000): List<String> =
++            synchronized(helperLock) { runHelper(ctxt, action, extra, timeoutMs) }
++
++    private fun runHelper(ctxt: Context, action: String, extra: Map<String, String>,
++                          timeoutMs: Long): List<String> {
++        val dir = workDir(ctxt)
++        val id = ByteArray(8).also { SecureRandom().nextBytes(it) }
++                .joinToString("") { "%02x".format(it) }
++        val log = File(dir, "log")
++        log.delete()
++        File(dir, "request").writeText(
++                (mapOf("id" to id, "action" to action) + extra)
++                        .entries.joinToString("") { "${it.key}=${it.value}\n" })
++        SystemProperties.set(REQUEST_PROP, id)
++
++        val deadline = System.currentTimeMillis() + timeoutMs
++        var shown = 0
++        var lines = emptyList<String>()
++        while (true) {
++            val done = SystemProperties.get(DONE_PROP, "")
++            lines = try {
++                if (log.exists()) log.readLines() else emptyList()
++            } catch (e: IOException) {
++                lines
++            }
++            for (line in lines.drop(shown)) {
++                when {
++                    line.startsWith("step=") -> report(line.removePrefix("step=") + "...")
++                    line.startsWith("ui_print ") && line.length > 9 -> report(line.removePrefix("ui_print "))
++                    // ksud
++                    line.startsWith("- ") -> report(line.removePrefix("- "))
++                }
++                Log.d(TAG, line)
++            }
++            shown = lines.size
++            if (done.startsWith("$id:")) {
++                if (done != "$id:0") {
++                    val error = lines.lastOrNull { it.startsWith("error=") }?.removePrefix("error=")
++                    throw IOException(error ?: "the root helper failed")
++                }
++                return lines
++            }
++            if (System.currentTimeMillis() > deadline)
++                throw IOException("the root helper did not answer")
++            Thread.sleep(300)
++        }
++    }
++
++    /** The kernel and the root that is installed. Blocks for a moment, not on the main thread. */
++    fun status(ctxt: Context) = Status(helper(ctxt, "status", timeoutMs = 30 * 1000))
++
++    class Backup(val dir: String, val images: List<String>, val slot: String)
++
++    /** Saves the boot images of the current slot to a new folder in Documents/OneClickRoot. */
++    private fun backup(ctxt: Context): Backup {
++        report("Saving the original images...")
++        val lines = helper(ctxt, "backup")
++        fun value(key: String) = lines.lastOrNull { it.startsWith("$key=") }?.removePrefix("$key=")
++        val dir = value("backup") ?: throw IOException("the backup failed")
++        val images = lines.filter { it.startsWith("saved=") }.map { it.removePrefix("saved=") }
++        if (images.isEmpty()) throw IOException("no boot image was saved")
++        // Make them show up over MTP
++        MediaScannerConnection.scanFile(ctxt,
++                (images + "SHA256SUMS").map { "/storage/emulated/0/$dir/$it" }.toTypedArray(), null, null)
++        return Backup(dir, images, value("slot") ?: "")
++    }
++
++    // ---- GitHub releases ----
++
++    private fun connect(url: String, accept: String? = null): HttpURLConnection {
++        val conn = URL(url).openConnection() as HttpURLConnection
++        conn.connectTimeout = 15000
++        conn.readTimeout = 30000
++        // api.github.com refuses requests without a user agent
++        conn.setRequestProperty("User-Agent", "TrebleApp")
++        if (accept != null) conn.setRequestProperty("Accept", accept)
++        val code = conn.responseCode
++        if (code != HttpURLConnection.HTTP_OK) {
++            conn.disconnect()
++            if (code == HttpURLConnection.HTTP_FORBIDDEN || code == 429)
++                throw IOException("GitHub refused the request (rate limit?), try again later")
++            throw IOException("HTTP $code from ${URL(url).host}")
++        }
++        return conn
++    }
++
++    /** The assets of the latest release; every one must have a SHA-256 digest. */
++    private fun latestRelease(url: String): List<Asset> {
++        val conn = connect(url, "application/vnd.github+json")
++        val json = try {
++            conn.inputStream.bufferedReader().use { it.readText() }
++        } finally {
++            conn.disconnect()
++        }
++        val assets = JSONObject(json).getJSONArray("assets")
++        return (0 until assets.length()).mapNotNull { i ->
++            val a = assets.getJSONObject(i)
++            val digest = if (a.isNull("digest")) "" else a.getString("digest")
++            if (!digest.startsWith("sha256:")) return@mapNotNull null
++            Asset(a.getString("name"), a.getString("browser_download_url"),
++                    digest.removePrefix("sha256:").lowercase(), a.getLong("size"))
++        }
++    }
++
++    private fun managerAsset(assets: List<Asset>): Pair<Asset, Long> {
++        for (asset in assets) {
++            val m = MANAGER_APK.matchEntire(asset.name) ?: continue
++            if (asset.name.contains("spoofed")) continue
++            return asset to m.groupValues[1].toLong()
++        }
++        throw IOException("the release has no KernelSU Next manager")
++    }
++
++    private fun download(asset: Asset, file: File, label: String) {
++        report("Downloading $label...")
++        val conn = connect(asset.url)
++        val digest = MessageDigest.getInstance("SHA-256")
++        try {
++            var done = 0L
++            var shown = -1L
++            val buffer = ByteArray(512 * 1024)
++            conn.inputStream.use { input ->
++                file.outputStream().use { output ->
++                    while (true) {
++                        val n = input.read(buffer)
++                        if (n < 0) break
++                        output.write(buffer, 0, n)
++                        digest.update(buffer, 0, n)
++                        done += n
++                        val mb = done / (1024 * 1024)
++                        if (mb != shown) {
++                            shown = mb
++                            report("Downloading $label... $mb / ${asset.size / (1024 * 1024)} MB")
++                        }
++                    }
++                }
++            }
++        } finally {
++            conn.disconnect()
++        }
++        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
++        if (sha256 != asset.sha256) {
++            file.delete()
++            throw IOException("$label: the download does not match its SHA-256 digest")
++        }
++    }
++
++    // ---- the manager ----
++
++    private fun signedByKsun(info: PackageInfo): Boolean {
++        val signing = info.signingInfo ?: return false
++        val certs = if (signing.hasMultipleSigners()) signing.apkContentsSigners
++                else signing.signingCertificateHistory
++        return certs.any { cert ->
++            MessageDigest.getInstance("SHA-256").digest(cert.toByteArray())
++                    .joinToString("") { "%02x".format(it) } == KSUN_CERT
++        }
++    }
++
++    private fun installedManager(pm: PackageManager): PackageInfo? = try {
++        pm.getPackageInfo(KSUN_PKG, PackageManager.GET_SIGNING_CERTIFICATES)
++    } catch (e: PackageManager.NameNotFoundException) {
++        null
++    }
++
++    /**
++     * Downloads and checks the manager, unless the same or a newer one is installed (then null).
++     */
++    private fun downloadManager(ctxt: Context, asset: Asset, version: Long): File? {
++        val pm = ctxt.packageManager
++        val installed = installedManager(pm)
++        if (installed != null && !signedByKsun(installed))
++            throw IOException("a KernelSU Next manager with another signature is installed, uninstall it first")
++        if (installed != null && installed.longVersionCode >= version) {
++            Log.d(TAG, "KernelSU Next manager ${installed.longVersionCode} is up to date")
++            return null
++        }
++        val file = File(ctxt.cacheDir, "ksunext.apk")
++        try {
++            download(asset, file, "the KernelSU Next manager")
++            report("Checking the KernelSU Next manager...")
++            val info = pm.getPackageArchiveInfo(file.path, PackageManager.GET_SIGNING_CERTIFICATES)
++                    ?: throw IOException("the manager download is not a valid APK")
++            if (info.packageName != KSUN_PKG)
++                throw IOException("unexpected manager package ${info.packageName}")
++            if (!signedByKsun(info))
++                throw IOException("the manager has an unexpected signing certificate")
++        } catch (e: Exception) {
++            file.delete()
++            throw e
++        }
++        return file
++    }
++
++    /** Installs the checked manager APK; with none, the installed manager must be there. */
++    private fun installManager(ctxt: Context, file: File?) {
++        if (file != null) {
++            report("Installing the KernelSU Next manager...")
++            installApk(ctxt, file)
++        }
++        val now = installedManager(ctxt.packageManager)
++        if (now == null || !signedByKsun(now))
++            throw IOException("the KernelSU Next manager is not installed")
++    }
++
++    private fun installApk(ctxt: Context, file: File) {
++        val pi = ctxt.packageManager.packageInstaller
++        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
++        params.setAppPackageName(KSUN_PKG)
++        params.setInstallReason(PackageManager.INSTALL_REASON_USER)
++        val sessionId = pi.createSession(params)
++        val action = "me.phh.treble.app.KsunInstalled.$sessionId"
++        val results = LinkedBlockingQueue<Intent>()
++        val receiver = object : BroadcastReceiver() {
++            override fun onReceive(context: Context, intent: Intent) {
++                results.put(intent)
++            }
++        }
++        ctxt.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
++        try {
++            try {
++                pi.openSession(sessionId).use { session ->
++                    session.openWrite("base.apk", 0, file.length()).use { output ->
++                        file.inputStream().use { it.copyTo(output, 512 * 1024) }
++                        session.fsync(output)
++                    }
++                    session.commit(PendingIntent.getBroadcast(ctxt, sessionId,
++                            Intent(action).setPackage(ctxt.packageName),
++                            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE).intentSender)
++                }
++            } catch (e: Exception) {
++                pi.abandonSession(sessionId)
++                throw e
++            }
++            while (true) {
++                val result = results.poll(5, TimeUnit.MINUTES)
++                        ?: throw IOException("the manager installation timed out")
++                when (val status = result.getIntExtra(PackageInstaller.EXTRA_STATUS,
++                        PackageInstaller.STATUS_FAILURE)) {
++                    PackageInstaller.STATUS_SUCCESS -> return
++                    // Not expected with INSTALL_PACKAGES, but let the user confirm if asked
++                    PackageInstaller.STATUS_PENDING_USER_ACTION -> {
++                        @Suppress("DEPRECATION")
++                        val confirm = result.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
++                        if (confirm != null)
++                            ctxt.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
++                    }
++                    else -> throw IOException("manager: " +
++                            (result.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status"))
++                }
++            }
++        } finally {
++            ctxt.unregisterReceiver(receiver)
++        }
++    }
++
++    // ---- LKM ----
++
++    /** First part of LKM: checks, the manager download and the backup. */
++    fun startLkm(ctxt: Context) = runTask(ctxt, { app ->
++        val kmi = kmi() ?: throw IOException("not a GKI 2.0 kernel")
++        report("Checking the phone...")
++        val root = status(app).root
++        if (root != "none") throw IOException("this phone already has root: ${describe(root)}")
++
++        report("Looking for the latest KernelSU Next release...")
++        val assets = latestRelease(KSUN_RELEASE)
++        if (assets.none { it.name == "aarch64_${kmi.name}_kernelsu.ko" })
++            throw IOException("KernelSU Next has no module for ${kmi.name}")
++        val (apk, version) = managerAsset(assets)
++        val managerApk = downloadManager(app, apk, version)
++        try {
++            val b = backup(app)
++            // The partition ksud patches, see phh-root.sh
++            val target = if (kmi.android != 12 && "init_boot${b.slot}.img" in b.images) "init_boot${b.slot}"
++                    else "boot${b.slot}"
++            pending = Pending("lkm", b.dir, b.images, target, managerApk, null)
++        } catch (e: Exception) {
++            managerApk?.delete()
++            throw e
++        }
++    }, ::backedUp)
++
++    // ---- GKI (Wild kernels) ----
++
++    private fun prop(name: String) = SystemProperties.get(name, "")
++
++    private fun vendorRelease() = prop("ro.vendor.build.version.release").takeWhile { it.isDigit() }.toIntOrNull()
++
++    /** The newest Wild GKI kernel for the KMI. */
++    private fun genericKernel(assets: List<Asset>, kmi: Kmi): KernelChoice? {
++        class Gki(val asset: Asset, val sublevel: Int, val branch: String)
++        val best = assets.mapNotNull { asset ->
++            val m = GKI_ZIP.matchEntire(asset.name) ?: return@mapNotNull null
++            val (major, minor, sublevel, android, branch) = m.destructured
++            if (major.toInt() != kmi.major || minor.toInt() != kmi.minor || android.toInt() != kmi.android)
++                return@mapNotNull null
++            Gki(asset, sublevel.toInt(), branch)
++        }.maxWithOrNull(compareBy<Gki>({ it.sublevel }, { it.branch == "lts" }, { it.branch })) ?: return null
++        return KernelChoice("Wild GKI ${kmi.major}.${kmi.minor}.${best.sublevel} (${best.branch}), for any " +
++                "${kmi.name} phone", best.asset, false)
++    }
++
++    private fun samsungKernels(kmi: Kmi): List<KernelChoice> {
++        val model = prop("ro.product.vendor.model")
++        // One UI 6 is Android 14, One UI 7 Android 15, ...
++        val oneUi = vendorRelease()?.minus(8)
++        return latestRelease(WILD_SAMSUNG).mapNotNull { asset ->
++            val m = SAMSUNG_ZIP.matchEntire(asset.name) ?: return@mapNotNull null
++            if (m.groupValues[1] != model) return@mapNotNull null
++            val firmware = m.groupValues[2].replace("Oneui", "One UI ").replace("LOS", "LineageOS ")
++            asset to firmware
++        }.sortedWith(compareBy<Pair<Asset, String>>(
++                // the One UI of the vendor Android version first, LineageOS kernels last
++                { if (oneUi != null && it.second.startsWith("One UI $oneUi")) 0 else if (it.second.startsWith("One UI")) 1 else 2 },
++                { it.second })).map { (asset, firmware) ->
++            KernelChoice("Wild for Samsung $model, $firmware firmware (${kmi.name})", asset, true)
++        }
++    }
++
++    private fun onePlusKernels(kmi: Kmi): List<KernelChoice> {
++        fun key(s: String) = s.lowercase().replace("oneplus", "").replace(Regex("[^a-z0-9]"), "")
++                .removeSuffix("5g")
++        val names = listOf("ro.vendor.oplus.market.name", "ro.vendor.oplus.market.enname",
++                "ro.product.vendor.marketname", "ro.product.marketname")
++                .map { prop(it) }.filter { it.isNotEmpty() }.map { key(it) }
++        val android = vendorRelease()
++        class OnePlus(val asset: Asset, val model: String, val android: Int, val sublevel: Int) {
++            val modelMatch get() = key(model.removePrefix("OP")) in names
++        }
++        val all = latestRelease(WILD_ONEPLUS).mapNotNull { asset ->
++            val m = ONEPLUS_ZIP.matchEntire(asset.name) ?: return@mapNotNull null
++            val (model, a, kernelAndroid, major, minor, sublevel) = m.destructured
++            if (kernelAndroid.toInt() != kmi.android || major.toInt() != kmi.major || minor.toInt() != kmi.minor)
++                return@mapNotNull null
++            OnePlus(asset, model, a.toInt(), sublevel.toInt())
++        }
++        // OnePlus builds each kernel for one firmware: same kernel version first
++        val sameKernel = all.filter { it.sublevel == kmi.sublevel }
++        return (sameKernel.ifEmpty { all }).sortedWith(compareBy<OnePlus>(
++                { !it.modelMatch }, { it.android != android }, { it.model }, { -it.sublevel }))
++                .map {
++                    KernelChoice("Wild for OnePlus ${it.model}, Android ${it.android} firmware " +
++                            "(${kmi.major}.${kmi.minor}.${it.sublevel})", it.asset, true)
++                }
++    }
++
++    private fun pixelKernels(): List<KernelChoice> {
++        val platform = prop("ro.board.platform").lowercase()
++        val android = vendorRelease()
++        return latestRelease(WILD_PIXEL).mapNotNull { asset ->
++            val m = PIXEL_ZIP.matchEntire(asset.name) ?: return@mapNotNull null
++            if (m.groupValues[1] != platform) return@mapNotNull null
++            asset to m.groupValues[2].toInt()
++        }.sortedBy { it.second != android }.map { (asset, a) ->
++            KernelChoice("Sultan kernel (Wild) for Pixel $platform, Android $a firmware", asset, true)
++        }
++    }
++
++    /** Vendors Wild builds own kernels for, see github.com/WildKernels. */
++    private fun vendorKernels(kmi: Kmi): List<KernelChoice> {
++        val brand = prop("ro.product.vendor.brand").lowercase()
++        return try {
++            when {
++                brand == "samsung" -> samsungKernels(kmi)
++                brand == "oneplus" -> onePlusKernels(kmi)
++                brand == "google" && prop("ro.board.platform") in listOf("gs201", "zuma", "zumapro") -> pixelKernels()
++                else -> emptyList()
++            }
++        } catch (e: IOException) {
++            // The generic kernel is still offered
++            Log.w(TAG, "Could not list the vendor kernels", e)
++            emptyList()
++        }
++    }
++
++    class KernelOffer(val choices: List<KernelChoice>, val manager: Asset, val managerVersion: Long,
++                      val update: Boolean)
++
++    /** Looks up the kernels for this phone. Network, not on the main thread. */
++    fun findKernels(ctxt: Context): KernelOffer {
++        val kmi = kmi() ?: throw IOException("not a GKI 2.0 kernel")
++        report("Checking the phone...")
++        val root = status(ctxt).root
++        if (root != "none" && root != "wild") throw IOException("this phone already has root: ${describe(root)}")
++
++        report("Looking for Wild kernels...")
++        val gki = latestRelease(WILD_GKI)
++        val (manager, version) = managerAsset(gki)
++        val choices = vendorKernels(kmi) + listOfNotNull(genericKernel(gki, kmi))
++        if (choices.isEmpty()) throw IOException("Wild has no kernel for ${kmi.name}")
++        return KernelOffer(choices, manager, version, root == "wild")
++    }
++
++    /** findKernels() in the background; the result goes to [done] on the main thread. */
++    fun findKernels(ctxt: Context, done: (KernelOffer?, String?) -> Unit) {
++        if (running) return
++        running = true
++        progress = "Looking for Wild kernels..."
++        val app = ctxt.applicationContext
++        Thread {
++            var offer: KernelOffer? = null
++            val error = try {
++                offer = findKernels(app)
++                null
++            } catch (e: Exception) {
++                Log.e(TAG, "Could not look up the Wild kernels", e)
++                e.message ?: e.toString()
++            }
++            main.post {
++                running = false
++                done(offer, error)
++            }
++        }.start()
++    }
++
++    /** First part of GKI: the kernel and manager downloads and the backup. */
++    fun startKernel(ctxt: Context, offer: KernelOffer, choice: KernelChoice) = runTask(ctxt, { app ->
++        val zip = File(workDir(app), "kernel.zip")
++        var managerApk: File? = null
++        try {
++            download(choice.asset, zip, "the kernel")
++            report("Checking the kernel package...")
++            ZipFile(zip).use { z ->
++                for (entry in listOf("META-INF/com/google/android/update-binary", "anykernel.sh", "tools/busybox"))
++                    if (z.getEntry(entry) == null) throw IOException("the kernel package is not an AnyKernel3 zip")
++            }
++            managerApk = downloadManager(app, offer.manager, offer.managerVersion)
++            val b = backup(app)
++            pending = Pending("kernel", b.dir, b.images, "boot${b.slot}", managerApk, choice.asset.sha256)
++        } catch (e: Exception) {
++            zip.delete()
++            managerApk?.delete()
++            throw e
++        }
++    }, ::backedUp)
++}
+diff --git a/app/src/main/java/me/phh/treble/app/OneClickRootSettings.kt b/app/src/main/java/me/phh/treble/app/OneClickRootSettings.kt
+new file mode 100644
+index 0000000..308de7f
+--- /dev/null
++++ b/app/src/main/java/me/phh/treble/app/OneClickRootSettings.kt
+@@ -0,0 +1,251 @@
++package me.phh.treble.app
++
++import android.app.AlertDialog
++import android.os.Bundle
++import android.os.PowerManager
++import android.os.SystemProperties
++import androidx.preference.Preference
++
++object OneClickRootSettings : Settings {
++    val status = "key_root_status"
++    val lkm = "key_root_lkm"
++    val gki = "key_root_gki"
++
++    override fun enabled() = OneClickRoot.available()
++}
++
++class OneClickRootSettingsFragment : SettingsFragment(), OneClickRoot.Listener {
++    override val preferencesResId = R.xml.pref_oneclickroot
++
++    private var progressDialog: AlertDialog? = null
++    private var copyDialog: AlertDialog? = null
++
++    private val backupNote = "Nothing is flashed before the original boot images of the current slot " +
++            "are saved to Documents/OneClickRoot and you have copied them to a computer. The " +
++            "bootloader must be unlocked."
++
++    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
++        super.onCreatePreferences(savedInstanceState, rootKey)
++
++        findPreference<Preference>(OneClickRootSettings.lkm)!!.setOnPreferenceClickListener {
++            if (OneClickRoot.running) {
++                showProgress(OneClickRoot.progress)
++                return@setOnPreferenceClickListener true
++            }
++            val kmi = OneClickRoot.kmi()?.name ?: ""
++            val part = if (kmi.startsWith("android12-")) "boot" else "init_boot (boot if the phone has none)"
++            var message = "Keeps the stock kernel and loads KernelSU Next as a module.\n\n" +
++                    "Downloads the latest KernelSU Next manager from github.com/KernelSU-Next, " +
++                    "checks its signature and installs it. Then ksud of the manager patches " +
++                    "$part of the current slot for $kmi and flashes it, like the Direct install " +
++                    "of the manager.\n\n$backupNote\n\nAfter a firmware update, root again from " +
++                    "the KernelSU Next manager."
++            if (SystemProperties.get("ro.product.vendor.brand", "").equals("samsung", true))
++                message += "\n\nSamsung may refuse to boot a modified image unless vbmeta " +
++                        "verification is disabled."
++            AlertDialog.Builder(activity)
++                    .setTitle("Root with KernelSU Next (LKM)")
++                    .setMessage(message)
++                    .setPositiveButton("Start") { _, _ ->
++                        OneClickRoot.startLkm(activity)
++                        showProgress(OneClickRoot.progress)
++                    }
++                    .setNegativeButton(android.R.string.cancel, null)
++                    .show()
++            return@setOnPreferenceClickListener true
++        }
++
++        findPreference<Preference>(OneClickRootSettings.gki)!!.setOnPreferenceClickListener {
++            if (OneClickRoot.running) {
++                showProgress(OneClickRoot.progress)
++                return@setOnPreferenceClickListener true
++            }
++            OneClickRoot.findKernels(activity) { offer, error ->
++                dismissProgress()
++                if (activity == null || !isAdded) return@findKernels
++                if (error != null || offer == null) {
++                    showError(error ?: "no kernel found")
++                    return@findKernels
++                }
++                if (offer.choices.any { it.vendor }) chooseKernel(offer) else confirmKernel(offer, offer.choices[0])
++            }
++            showProgress(OneClickRoot.progress)
++            return@setOnPreferenceClickListener true
++        }
++    }
++
++    /** Wild builds own kernels for some vendors; those come first, the generic GKI kernel last. */
++    private fun chooseKernel(offer: OneClickRoot.KernelOffer) {
++        var selected = 0
++        AlertDialog.Builder(activity)
++                .setTitle("Wild kernel for this phone")
++                .setSingleChoiceItems(offer.choices.map { it.label }.toTypedArray(), selected) { _, which ->
++                    selected = which
++                }
++                .setPositiveButton("Next") { _, _ -> confirmKernel(offer, offer.choices[selected]) }
++                .setNegativeButton(android.R.string.cancel, null)
++                .show()
++    }
++
++    private fun confirmKernel(offer: OneClickRoot.KernelOffer, choice: OneClickRoot.KernelChoice) {
++        var message = (if (offer.update) "Updates the Wild kernel to:\n" else "Flashes the Wild kernel:\n") +
++                "${choice.label}\n${choice.asset.name}\n\n" +
++                "It goes to boot of the current slot with its AnyKernel3 package, and the " +
++                "KernelSU Next manager of the Wild GKI release is installed (normal build, not " +
++                "the spoofed one). Downloads are checked against their GitHub SHA-256 digests.\n\n" +
++                backupNote
++        if (choice.vendor)
++            message += "\n\nCheck that the firmware version in the name matches the one of your phone."
++        AlertDialog.Builder(activity)
++                .setTitle(if (offer.update) "Update the Wild kernel" else "Root with a Wild kernel (GKI)")
++                .setMessage(message)
++                .setPositiveButton("Start") { _, _ ->
++                    OneClickRoot.startKernel(activity, offer, choice)
++                    showProgress(OneClickRoot.progress)
++                }
++                .setNegativeButton(android.R.string.cancel, null)
++                .show()
++    }
++
++    /** The original images are saved: the user copies them before anything is flashed. */
++    private fun showCopyDialog(pending: OneClickRoot.Pending) {
++        if (copyDialog != null) return
++        copyDialog = AlertDialog.Builder(activity)
++                .setTitle("Copy your original images")
++                .setMessage("The original boot images of this phone are saved in\n" +
++                        "${pending.backup}:\n" +
++                        pending.images.joinToString("") { "  $it\n" } +
++                        "  SHA256SUMS\n\n" +
++                        "Copy this folder to a computer now (USB or cloud), before you go on. If " +
++                        "the phone does not boot after flashing, these images are the way back, " +
++                        "e.g. fastboot flash ${pending.target} ${pending.target}.img (on Samsung with " +
++                        "Odin).\n\nNext ${pending.target} is flashed.")
++                .setCancelable(false)
++                .setPositiveButton("Copied, flash") { _, _ ->
++                    copyDialog = null
++                    OneClickRoot.flashPending(activity)
++                    showProgress(OneClickRoot.progress)
++                }
++                .setNegativeButton(android.R.string.cancel) { _, _ ->
++                    copyDialog = null
++                    OneClickRoot.cancelPending(activity)
++                    refreshStatus()
++                }
++                .show()
++    }
++
++    override fun onResume() {
++        super.onResume()
++        OneClickRoot.listener = this
++        val pending = OneClickRoot.pending
++        when {
++            OneClickRoot.running -> showProgress(OneClickRoot.progress)
++            pending != null -> showCopyDialog(pending)
++            else -> refreshStatus()
++        }
++    }
++
++    override fun onPause() {
++        super.onPause()
++        // The work goes on, the result shows as a toast; a pending flash waits for the user
++        if (OneClickRoot.listener === this) OneClickRoot.listener = null
++        dismissProgress()
++        copyDialog?.dismiss()
++        copyDialog = null
++    }
++
++    private fun refreshStatus() {
++        val status = findPreference<Preference>(OneClickRootSettings.status) ?: return
++        val lkm = findPreference<Preference>(OneClickRootSettings.lkm) ?: return
++        val gki = findPreference<Preference>(OneClickRootSettings.gki) ?: return
++        val kmi = OneClickRoot.kmi()?.name ?: "not GKI 2.0"
++        status.summary = "KMI: $kmi\nChecking..."
++        lkm.isEnabled = false
++        gki.isEnabled = false
++        val app = activity.applicationContext
++        Thread {
++            val result = try {
++                OneClickRoot.status(app)
++            } catch (e: Exception) {
++                null
++            }
++            activity?.runOnUiThread {
++                if (!isAdded) return@runOnUiThread
++                if (result == null) {
++                    status.summary = "KMI: $kmi\nThe root helper did not answer"
++                    return@runOnUiThread
++                }
++                val root = result.root
++                status.summary = "${result.kernel.substringBefore(" (")}\nKMI: $kmi\n" +
++                        "Root: ${OneClickRoot.describe(root)}"
++                lkm.isEnabled = root == "none"
++                lkm.summary = when (root) {
++                    "none" -> "Patches init_boot with the KernelSU Next module, the stock kernel stays"
++                    "wild" -> "The Wild kernel already has KernelSU Next built in"
++                    "kernelsu" -> "KernelSU is installed, update it from the KernelSU Next manager"
++                    else -> "Remove ${OneClickRoot.describe(root)} first"
++                }
++                gki.isEnabled = root == "none" || root == "wild"
++                gki.title = if (root == "wild") "Update the Wild kernel" else "Root with a Wild kernel (GKI)"
++                gki.summary = when (root) {
++                    "none", "wild" -> "Flashes the latest Wild kernel for $kmi, KernelSU Next built in"
++                    "kernelsu" -> "KernelSU is installed, update it from the KernelSU Next manager"
++                    else -> "Remove ${OneClickRoot.describe(root)} first"
++                }
++            }
++        }.start()
++    }
++
++    private fun showProgress(text: String) {
++        val dialog = progressDialog
++        if (dialog != null) {
++            dialog.setMessage(text)
++            return
++        }
++        progressDialog = AlertDialog.Builder(activity)
++                .setTitle("One click root")
++                .setMessage(text)
++                .setCancelable(false)
++                .show()
++    }
++
++    private fun dismissProgress() {
++        progressDialog?.dismiss()
++        progressDialog = null
++    }
++
++    private fun showError(error: String) {
++        AlertDialog.Builder(activity)
++                .setTitle("One click root failed")
++                .setMessage(error)
++                .setPositiveButton(android.R.string.ok, null)
++                .show()
++    }
++
++    override fun onProgress(text: String) {
++        progressDialog?.setMessage(text)
++    }
++
++    override fun onBackedUp(pending: OneClickRoot.Pending) {
++        dismissProgress()
++        showCopyDialog(pending)
++    }
++
++    override fun onDone(error: String?) {
++        dismissProgress()
++        refreshStatus()
++        if (error != null) {
++            showError(error)
++            return
++        }
++        AlertDialog.Builder(activity)
++                .setTitle("Root installed")
++                .setMessage("Reboot to finish, then open the KernelSU Next manager.\n\n" +
++                        "The original images stay in Documents/OneClickRoot.")
++                .setPositiveButton("Reboot") { _, _ ->
++                    activity.getSystemService(PowerManager::class.java).reboot(null)
++                }
++                .setNegativeButton("Later", null)
++                .show()
++    }
++}
+diff --git a/app/src/main/java/me/phh/treble/app/SettingsActivity.kt b/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
+index 0dbfc32..664f76e 100644
+--- a/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
++++ b/app/src/main/java/me/phh/treble/app/SettingsActivity.kt
+@@ -77,6 +77,8 @@ class SettingsActivity : PreferenceActivity() {
+             target.removeIf { it.fragment == ImsSettingsFragment::class.java.name }
+         if (!MicroGInstaller.available(packageManager))
+             target.removeIf { it.fragment == MicroGSettingsFragment::class.java.name }
++        if (!OneClickRootSettings.enabled())
++            target.removeIf { it.fragment == OneClickRootSettingsFragment::class.java.name }
+         if (!CustomSettings.enabled())
+             target.removeIf { it.fragment == CustomSettingsFragment::class.java.name }
+         if (!Unihertz8849Settings.enabled())
+@@ -108,6 +110,7 @@ class SettingsActivity : PreferenceActivity() {
+                 || NubiaSettingsFragment::class.java.name == fragmentName
+                 || ImsSettingsFragment::class.java.name == fragmentName
+                 || MicroGSettingsFragment::class.java.name == fragmentName
++                || OneClickRootSettingsFragment::class.java.name == fragmentName
+                 || CustomSettingsFragment::class.java.name == fragmentName
+                 || AudioEffectsFragment::class.java.name == fragmentName
+                 || Unihertz8849SettingsFragment::class.java.name == fragmentName
+diff --git a/app/src/main/res/xml/pref_headers.xml b/app/src/main/res/xml/pref_headers.xml
+index 8ffae25..e3ef646 100644
+--- a/app/src/main/res/xml/pref_headers.xml
++++ b/app/src/main/res/xml/pref_headers.xml
+@@ -50,6 +50,9 @@
+     <header
+         android:fragment="me.phh.treble.app.MicroGSettingsFragment"
+         android:title="microG" />
++    <header
++        android:fragment="me.phh.treble.app.OneClickRootSettingsFragment"
++        android:title="One click root" />
+     <header
+         android:fragment="me.phh.treble.app.CustomSettingsFragment"
+         android:title="Customization features" />
+diff --git a/app/src/main/res/xml/pref_oneclickroot.xml b/app/src/main/res/xml/pref_oneclickroot.xml
+new file mode 100644
+index 0000000..718f7d8
+--- /dev/null
++++ b/app/src/main/res/xml/pref_oneclickroot.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<PreferenceScreen
++	xmlns:android="http://schemas.android.com/apk/res/android">
++    <Preference android:title="This phone"
++        android:key="key_root_status"
++        android:selectable="false" />
++    <Preference android:title="Root with KernelSU Next (LKM)"
++        android:key="key_root_lkm" />
++    <Preference android:title="Root with a Wild kernel (GKI)"
++        android:key="key_root_gki" />
++</PreferenceScreen>
+-- 
+2.47.3
+

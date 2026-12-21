@@ -1,0 +1,295 @@
+From b2835f750e063ccd792a9dba54ce1cefa477e280 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 17:25:33 +0100
+Subject: [PATCH] Add the root helper of the One click root screen
+
+The treble app can root GKI 2.0 phones with KernelSU Next, but the
+image has no su to write the boot partitions. phh-root.sh does that
+part: the treble app writes a request (an id and an action) to its own
+data directory and sets sys.phh.root.request to the id, and init runs
+the script as root in phhsu_daemon. Only the system uid can write that
+directory and set the property. A request whose id does not match the
+property is ignored.
+
+Actions:
+- status: the KMI, the slot, the partitions and the root that is
+  installed (Magisk, APatch, a Wild kernel, KernelSU)
+- backup: save boot, init_boot, vendor_boot, vendor_kernel_boot, dtbo
+  and vbmeta of the current slot (those the phone has) with a
+  SHA256SUMS file to a new folder in /sdcard/Documents/OneClickRoot.
+  The app asks the user to copy it to a computer before it goes on.
+- lkm: run ksud of the installed KernelSU Next manager on init_boot
+  (boot on android12 KMIs): boot-patch -f --kmi <kmi> --partition
+  <part>. ksud keeps its own copy of the stock image in /data/adb/ksu
+  for the restore in the manager.
+- kernel: check the AnyKernel3 zip the app downloaded against the
+  SHA-256 in the request, then run its update-binary with its own
+  busybox, as the KernelSU Next manager flashes such zips
+
+The partitions, the slot, the KMI and the ksud path are worked out by
+the script, not taken from the request. Only the current slot is
+written, and lkm and kernel refuse to write a partition whose current
+content is not in a backup's SHA256SUMS. lkm refuses any installed
+root, kernel everything but a Wild kernel. The log goes to the app's directory and
+the result to sys.phh.root.done (<id>:0 or <id>:1).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ base.mk                |   1 +
+ phh-root.sh            | 197 +++++++++++++++++++++++++++++++++++++++++
+ sepolicy/file_contexts |   1 +
+ vndk.rc                |  10 +++
+ 4 files changed, 209 insertions(+)
+ create mode 100755 phh-root.sh
+
+diff --git a/base.mk b/base.mk
+index ae745ab..15b2103 100644
+--- a/base.mk
++++ b/base.mk
+@@ -71,6 +71,7 @@ PRODUCT_COPY_FILES += \
+     device/phh/treble/phh-on-boot.sh:system/bin/phh-on-boot.sh \
+     device/phh/treble/phh-boot-adb.sh:system/bin/phh-boot-adb.sh \
+     device/phh/treble/power-mode-monitor.sh:system/bin/power-mode-monitor.sh \
++    device/phh/treble/phh-root.sh:system/bin/phh-root.sh \
+     device/phh/treble/phh-on-data.sh:system/bin/phh-on-data.sh \
+     device/phh/treble/phh-prop-handler.sh:system/bin/phh-prop-handler.sh \
+     device/phh/treble/fixSPL/getSPL.arm:system/bin/getSPL
+diff --git a/phh-root.sh b/phh-root.sh
+new file mode 100755
+index 0000000..0ed6508
+--- /dev/null
++++ b/phh-root.sh
+@@ -0,0 +1,197 @@
++#!/system/bin/sh
++# Root helper for the One click root screen of the treble app.
++#
++# The image has no su, so the treble app cannot write the boot partitions itself. It writes a
++# request to its own data directory and sets sys.phh.root.request to the id of that request;
++# init then runs this script as root. Only processes of the system uid can write that
++# directory and set the property. The request names an action, nothing else is taken from
++# it: the partitions, the slot, the KMI and the ksud binary are worked out here.
++#
++# Actions:
++#   status  print the kernel, the slot and the root that is already installed
++#   backup  save the boot images of the current slot (boot, init_boot, vendor_boot,
++#           vendor_kernel_boot, dtbo, vbmeta, those the phone has) with their SHA-256 sums to a
++#           new folder in Documents/OneClickRoot. The app then asks the user to copy them to a
++#           computer before it goes on.
++#   lkm     KernelSU Next as a loadable module: let ksud of the installed KernelSU Next manager
++#           patch and flash init_boot (boot on android12 KMIs), like the "Direct install" of the
++#           manager
++#   kernel  flash the AnyKernel3 zip the treble app downloaded (a Wild kernel) to boot the way
++#           the KernelSU Next manager flashes such zips
++# Only partitions of the current slot are written, and lkm and kernel refuse to write one
++# whose current content is not in a backup. The progress goes to $DIR/log; the result is set
++# in sys.phh.root.done as <id>:<0|1>.
++
++DIR=/data/user/0/me.phh.treble.app/files/oneclickroot
++LOG="$DIR/log"
++BACKUP_ROOT=/data/media/0/Documents/OneClickRoot
++KSUN_PKG=com.rifsxd.ksunext
++
++id=$(getprop sys.phh.root.request)
++case "$id" in
++    "" | *[!0-9a-f]*) exit 0 ;;
++esac
++[ -f "$DIR/request" ] || exit 0
++
++req_get() {
++    sed -n "s/^$1=//p" "$DIR/request" | head -n 1
++}
++
++# A request left over from an earlier run is not acted on
++[ "$(req_get id)" = "$id" ] || exit 0
++
++: > "$LOG"
++chown 1000:1000 "$LOG"
++
++log() {
++    echo "$*" >> "$LOG"
++}
++
++finish() {
++    log "result=$1"
++    chown -R 1000:1000 "$DIR"
++    setprop sys.phh.root.done "$id:$1"
++    exit 0
++}
++
++fail() {
++    log "error=$*"
++    finish 1
++}
++
++release=$(uname -r)
++kmi=$(echo "$release" | sed -n 's/^\([0-9]*\)\.\([0-9]*\)\.[0-9]*-\(android[0-9]*\)-.*/\3-\1.\2/p')
++slot=$(getprop ro.boot.slot_suffix)
++
++# GKI 2.0: 5.10 and later, with the android release in the kernel version
++is_gki2() {
++    [ -n "$kmi" ] || return 1
++    major=${kmi#*-}
++    minor=${major#*.}
++    major=${major%%.*}
++    [ "$major" -gt 5 ] || { [ "$major" -eq 5 ] && [ "$minor" -ge 10 ]; }
++}
++
++root_state() {
++    if [ -d /data/adb/magisk ] || [ -e /debug_ramdisk/magisk ] || [ -e /sbin/magisk ]; then
++        echo magisk
++    elif [ -d /data/adb/ap ]; then
++        echo apatch
++    elif grep -qi wild /proc/version; then
++        echo wild
++    elif [ -e /data/adb/ksud ] || [ -d /data/adb/ksu ]; then
++        echo kernelsu
++    else
++        echo none
++    fi
++}
++
++backup() {
++    dir="$BACKUP_ROOT/$(date +%Y%m%d-%H%M%S)"
++    mkdir -p "$dir" || fail "could not create $dir"
++    : > "$dir/SHA256SUMS"
++    log "slot=$slot"
++    for p in boot init_boot vendor_boot vendor_kernel_boot dtbo vbmeta; do
++        [ -e "/dev/block/by-name/$p$slot" ] || continue
++        log "step=Saving $p$slot"
++        dd if="/dev/block/by-name/$p$slot" of="$dir/$p$slot.img" bs=1048576 2>> "$LOG" ||
++            fail "could not save $p$slot"
++        (cd "$dir" && sha256sum "$p$slot.img") >> "$dir/SHA256SUMS" || fail "could not hash $p$slot"
++        log "saved=$p$slot.img"
++    done
++    chown -R 1023:1023 "$BACKUP_ROOT"
++    find "$BACKUP_ROOT" -type d -exec chmod 0770 {} +
++    find "$BACKUP_ROOT" -type f -exec chmod 0660 {} +
++    restorecon -R "$BACKUP_ROOT" 2> /dev/null
++    log "backup=${dir#/data/media/0/}"
++    finish 0
++}
++
++# The partition may only be written if its current content is in a backup
++backed_up() {
++    hash=$(sha256sum "/dev/block/by-name/$1" | cut -d ' ' -f 1)
++    [ -n "$hash" ] || return 1
++    for sums in "$BACKUP_ROOT"/*/SHA256SUMS; do
++        grep -q "^$hash " "$sums" 2> /dev/null && return 0
++    done
++    return 1
++}
++
++status() {
++    log "kmi=$kmi"
++    log "release=$release"
++    log "slot=$slot"
++    log "root=$(root_state)"
++    log "kernel=$(head -n 1 /proc/version | cut -c 1-160)"
++    for p in boot init_boot vendor_boot; do
++        [ -e "/dev/block/by-name/$p$slot" ] && log "partition=$p$slot"
++    done
++    finish 0
++}
++
++lkm() {
++    state=$(root_state)
++    [ "$state" = none ] || fail "root is already installed ($state)"
++    case "$kmi" in
++        android12-*) part=boot ;;
++        *) if [ -e "/dev/block/by-name/init_boot$slot" ]; then part=init_boot; else part=boot; fi ;;
++    esac
++    base=$(pm path "$KSUN_PKG" 2> /dev/null | sed -n 's/^package://p' | head -n 1)
++    [ -n "$base" ] || fail "KernelSU Next is not installed"
++    ksud="${base%/*}/lib/arm64/libksud.so"
++    [ -x "$ksud" ] || fail "ksud is missing from the KernelSU Next manager"
++    log "step=Checking the backup of $part$slot"
++    backed_up "$part$slot" || fail "$part$slot is not in Documents/OneClickRoot, start again"
++    # ksud keeps its own copy of the stock image there, for the restore in the manager. The
++    # directory also marks KernelSU as installed, so it goes again if ksud fails.
++    mkdir -p /data/adb/ksu
++    restorecon -R /data/adb
++    log "step=Patching and flashing $part$slot"
++    cd "$DIR" || fail "no work directory"
++    if ! "$ksud" boot-patch -f --kmi "$kmi" --partition "$part" >> "$LOG" 2>&1; then
++        rm -rf /data/adb/ksu
++        fail "ksud boot-patch failed"
++    fi
++    finish 0
++}
++
++kernel() {
++    state=$(root_state)
++    case "$state" in
++        none | wild) ;;
++        *) fail "root is already installed ($state)" ;;
++    esac
++    zip="$DIR/kernel.zip"
++    [ -f "$zip" ] || fail "the kernel package is missing"
++    want=$(req_get sha256)
++    case "$want" in
++        "" | *[!0-9a-f]*) fail "the request has no checksum" ;;
++    esac
++    [ "$(sha256sum "$zip" | cut -d ' ' -f 1)" = "$want" ] || fail "the kernel package does not match its checksum"
++    log "step=Checking the backup of boot$slot"
++    backed_up "boot$slot" || fail "boot$slot is not in Documents/OneClickRoot, start again"
++    log "step=Flashing the kernel to boot$slot"
++    ak="$DIR/ak3"
++    rm -rf "$ak"
++    mkdir -p "$ak/tmp"
++    unzip -o -q -d "$ak" "$zip" META-INF/com/google/android/update-binary tools/busybox >> "$LOG" 2>&1 ||
++        fail "not an AnyKernel3 package"
++    chmod 0755 "$ak/tools/busybox"
++    (cd "$ak" && AKHOME="$ak/tmp" ./tools/busybox ash META-INF/com/google/android/update-binary 3 1 "$zip") >> "$LOG" 2>&1
++    rc=$?
++    rm -rf "$ak"
++    [ "$rc" = 0 ] || fail "AnyKernel3 failed ($rc)"
++    finish 0
++}
++
++action=$(req_get action)
++case "$action" in
++    status) status ;;
++esac
++is_gki2 || fail "not a GKI 2.0 kernel ($release)"
++case "$action" in
++    backup) backup ;;
++    lkm) lkm ;;
++    kernel) kernel ;;
++    *) fail "unknown action" ;;
++esac
+diff --git a/sepolicy/file_contexts b/sepolicy/file_contexts
+index e7b6f86..b485b81 100644
+--- a/sepolicy/file_contexts
++++ b/sepolicy/file_contexts
+@@ -4,6 +4,7 @@
+ /system/bin/rw-system.sh u:object_r:phhsu_exec:s0
+ /system/bin/phh-on-boot.sh u:object_r:phhsu_exec:s0
+ /system/bin/phh-boot-adb.sh u:object_r:phhsu_exec:s0
++/system/bin/phh-root.sh u:object_r:phhsu_exec:s0
+ /system/bin/phh-on-data.sh u:object_r:phhsu_exec:s0
+ /system/etc/00-fix-metadata.sh u:object_r:phhsu_exec:s0
+ /system/bin/asus-motor u:object_r:phhsu_exec:s0
+diff --git a/vndk.rc b/vndk.rc
+index c65998e..b7b0006 100644
+--- a/vndk.rc
++++ b/vndk.rc
+@@ -30,6 +30,16 @@ service power_mode_monitor /system/bin/power-mode-monitor.sh
+     oneshot
+     disabled
+     seclabel u:r:phhsu_daemon:s0
++
++# root helper of the One click root screen in the treble app (see phh-root.sh)
++service phh_root /system/bin/phh-root.sh
++    user root
++    oneshot
++    disabled
++    seclabel u:r:phhsu_daemon:s0
++
++on property:sys.phh.root.request=*
++    start phh_root
+ on property:sys.boot_completed=1
+     start phh_on_boot
+     start power_mode_monitor
+-- 
+2.47.3
+
