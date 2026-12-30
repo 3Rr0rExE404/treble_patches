@@ -1,0 +1,378 @@
+From 6c46bd6e59f31c9233b93a16e200ec4e22a01b7e Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 01:32:44 +0100
+Subject: [PATCH] telephony: keep IMS working when a phone with a MediaTek
+ modem leaves Wi-Fi
+
+The modem moves the IMS connection between ePDG and LTE by itself, the
+framework only follows. Two things go wrong there on a POCO X7 Pro:
+
+- Android does not know that a call goes over Wi-Fi. A dip to -88 dBm for a
+  few seconds made its Wi-Fi score fall below cellular, the score recovered
+  by one point every few seconds, and 30 seconds later Wi-Fi was disconnected
+  as not needed, at -64 dBm and during the call. The call moved to LTE at
+  -127 dBm and back 11 seconds later. Wi-Fi is now requested while a call
+  lasts, so it stays connected and the modem decides.
+
+- Sometimes the modem moves the connection to LTE but does not register on
+  it. The framework still sees a connected IMS network and retries nothing,
+  and the modem waits for 4000 seconds, so nobody can call the phone (three
+  times in six days). Tearing down the data network does not help, the
+  modem keeps its connection, and neither does turning IMS off and on. A
+  radio restart of the SIM does. It now follows when the registration is
+  lost on leaving Wi-Fi and is not back within 2 seconds, or 20 seconds
+  while Wi-Fi is connected, at most three times and never during a call.
+
+ImsWifiExitMonitor does both. It runs only with IwlanRilDataService, that
+is with the MediaTek IMS overlay.
+
+When to leave Wi-Fi is up to the modem, and it seems to weigh the Wi-Fi
+level against LTE: it left at -76 dBm where LTE read -110 dBm 9 seconds
+later, and stayed at -89 dBm with LTE at -140 dBm. It needs the current
+level for that, see "Wifi: read the level during phone calls for drivers
+that do not report it".
+
+Measured by hand on a POCO X7 Pro: IMS registered 4.4 seconds after a radio
+restart from a stuck state. Checked with javac against the real sources and
+in a simulation. Not built.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ .../telephony/data/ImsWifiExitMonitor.java    | 279 ++++++++++++++++++
+ .../telephony/data/IwlanRilDataService.java   |  25 +-
+ 2 files changed, 303 insertions(+), 1 deletion(-)
+ create mode 100644 src/java/com/android/internal/telephony/data/ImsWifiExitMonitor.java
+
+diff --git a/src/java/com/android/internal/telephony/data/ImsWifiExitMonitor.java b/src/java/com/android/internal/telephony/data/ImsWifiExitMonitor.java
+new file mode 100644
+index 0000000000..0d3f686523
+--- /dev/null
++++ b/src/java/com/android/internal/telephony/data/ImsWifiExitMonitor.java
+@@ -0,0 +1,279 @@
++/*
++ * SPDX-FileCopyrightText: 3Rr0rExE404
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.internal.telephony.data;
++
++import android.annotation.NonNull;
++import android.content.Context;
++import android.net.ConnectivityManager;
++import android.net.Network;
++import android.net.NetworkCapabilities;
++import android.net.NetworkRequest;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.Message;
++import android.os.PowerManager;
++import android.os.SystemClock;
++import android.telephony.AccessNetworkConstants;
++import android.telephony.DataSpecificRegistrationInfo;
++import android.telephony.NetworkRegistrationInfo;
++import android.telephony.SubscriptionManager;
++import android.telephony.TelephonyManager;
++import android.telephony.VopsSupportInfo;
++import android.util.ArraySet;
++
++import com.android.ims.ImsManager;
++import com.android.internal.telephony.Phone;
++import com.android.internal.telephony.PhoneConstants;
++import com.android.internal.telephony.PhoneFactory;
++import com.android.internal.telephony.imsphone.ImsPhone;
++import com.android.telephony.Rlog;
++
++import java.util.Set;
++
++/**
++ * Keeps calls working when the phone leaves Wi-Fi, on MediaTek modems that run ePDG and IMS
++ * themselves. The modem moves the IMS connection on its own and the framework only follows.
++ *
++ * Android does not know that a call goes over Wi-Fi then. Once it finds cellular better, even for a
++ * moment, it disconnects Wi-Fi 30 seconds later because nobody seems to need it, and the call has
++ * to move to cellular, however weak that is. A request for Wi-Fi keeps it until the call ends.
++ *
++ * Sometimes the modem moves the connection but fails to register on it. The framework still sees
++ * a connected IMS network and the modem waits for more than an hour, without calls. Tearing down
++ * the data network or turning IMS off and on does not help, because the modem keeps its
++ * connection. Restarting the radio of the SIM drops it, and IMS registers on a new one within
++ * seconds.
++ */
++final class ImsWifiExitMonitor extends Handler {
++    private static final String TAG = ImsWifiExitMonitor.class.getSimpleName();
++
++    private static final int EVENT_START = 1;
++    private static final int EVENT_IMS_REGISTRATION_CHANGED = 2;
++    private static final int EVENT_CHECK = 3;
++    private static final int EVENT_RADIO_ON = 4;
++    private static final int EVENT_STOP = 5;
++    private static final int EVENT_CALL_STATE_CHANGED = 6;
++
++    private static final long START_RETRY_MS = 5_000;
++    /** A good switch keeps the registration, so a lost one gets only a short grace period. */
++    private static final long CHECK_DELAY_MS = 2_000;
++    /** While Wi-Fi is connected the modem can still register there again by itself. */
++    private static final long CHECK_DELAY_ON_WIFI_MS = 20_000;
++    private static final long IN_CALL_RETRY_MS = 2_000;
++    private static final long NOT_READY_RETRY_MS = 10_000;
++    /** A registration lost longer than this after Wi-Fi has nothing to do with leaving it. */
++    private static final long WIFI_EXIT_WINDOW_MS = 120_000;
++    private static final long RADIO_OFF_MS = 1_500;
++    /** Waits after a restart before the next one. No more restarts follow after the last. */
++    private static final long[] RESTART_RETRY_MS = {30_000, 300_000};
++    private static final long WAKE_LOCK_MS = 10_000;
++
++    private final Phone mPhone;
++    private final ConnectivityManager mConnectivityManager;
++    private final PowerManager.WakeLock mWakeLock;
++    private final Set<Network> mWifiNetworks = new ArraySet<>();
++
++    private ImsPhone mImsPhone;
++    private boolean mWasRegistered;
++    private boolean mLost;
++    private boolean mRadioOff;
++    private int mRestarts;
++    private long mWifiLostTime = -WIFI_EXIT_WINDOW_MS;
++    private boolean mWifiRequested;
++
++    private final ConnectivityManager.NetworkCallback mWifiCallback =
++            new ConnectivityManager.NetworkCallback() {
++                @Override
++                public void onAvailable(@NonNull Network network) {
++                    mWifiNetworks.add(network);
++                }
++
++                @Override
++                public void onLost(@NonNull Network network) {
++                    mWifiNetworks.remove(network);
++                    if (mWifiNetworks.isEmpty()) onWifiLost();
++                }
++            };
++
++    /** Only its request matters. */
++    private final ConnectivityManager.NetworkCallback mWifiRequestCallback =
++            new ConnectivityManager.NetworkCallback();
++
++    ImsWifiExitMonitor(@NonNull Phone phone, @NonNull Looper looper) {
++        super(looper);
++        mPhone = phone;
++        final Context context = phone.getContext();
++        mConnectivityManager = context.getSystemService(ConnectivityManager.class);
++        mWakeLock = context.getSystemService(PowerManager.class)
++                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TAG);
++        mWakeLock.setReferenceCounted(false);
++        sendEmptyMessage(EVENT_START);
++    }
++
++    /** Stops the monitor. It turns the radio back on first if a restart is in progress. */
++    void stop() {
++        sendEmptyMessage(EVENT_STOP);
++    }
++
++    @Override
++    public void handleMessage(@NonNull Message msg) {
++        switch (msg.what) {
++            case EVENT_START -> onStart();
++            case EVENT_IMS_REGISTRATION_CHANGED -> onImsRegistrationChanged();
++            case EVENT_CHECK -> onCheck();
++            case EVENT_RADIO_ON -> onRadioOn();
++            case EVENT_STOP -> onStop();
++            case EVENT_CALL_STATE_CHANGED -> updateWifiRequest();
++        }
++    }
++
++    private void onStart() {
++        if (!(mPhone.getImsPhone() instanceof ImsPhone imsPhone)) {
++            sendEmptyMessageDelayed(EVENT_START, START_RETRY_MS);
++            return;
++        }
++        mImsPhone = imsPhone;
++        mConnectivityManager.registerNetworkCallback(newWifiRequest().build(), mWifiCallback, this);
++        mImsPhone.registerForPreciseCallStateChanged(this, EVENT_CALL_STATE_CHANGED, null);
++        mImsPhone.registerForImsRegistrationChanges(this, EVENT_IMS_REGISTRATION_CHANGED, null);
++        mWasRegistered = mImsPhone.isImsRegistered();
++        updateWifiRequest();
++    }
++
++    private static NetworkRequest.Builder newWifiRequest() {
++        return new NetworkRequest.Builder()
++                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
++                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
++    }
++
++    private void onStop() {
++        removeCallbacksAndMessages(null);
++        if (mRadioOff) setRadioPower(true);
++        if (mImsPhone != null) {
++            mImsPhone.unregisterForPreciseCallStateChanged(this);
++            mImsPhone.unregisterForImsRegistrationChanges(this);
++            mConnectivityManager.unregisterNetworkCallback(mWifiCallback);
++            mImsPhone = null;
++            updateWifiRequest();
++        }
++        mWakeLock.release();
++    }
++
++    private void onImsRegistrationChanged() {
++        if (mImsPhone.isImsRegistered()) {
++            if (mLost) log("IMS is back after " + mRestarts + " radio restarts");
++            removeMessages(EVENT_CHECK);
++            mWasRegistered = true;
++            mLost = false;
++            mRestarts = 0;
++            return;
++        }
++        if (!mWasRegistered) return;
++        mWasRegistered = false;
++        final boolean onWifi = !mWifiNetworks.isEmpty();
++        if (!onWifi && SystemClock.elapsedRealtime() - mWifiLostTime > WIFI_EXIT_WINDOW_MS) {
++            return;
++        }
++        log("IMS lost, Wi-Fi " + (onWifi ? "still connected" : "gone"));
++        mLost = true;
++        scheduleCheck(onWifi ? CHECK_DELAY_ON_WIFI_MS : CHECK_DELAY_MS);
++    }
++
++    private void onWifiLost() {
++        mWifiLostTime = SystemClock.elapsedRealtime();
++        if (mLost && !mRadioOff) {
++            // Restarts that ran on Wi-Fi do not count, the modem may have kept its connection.
++            mRestarts = 0;
++            scheduleCheck(CHECK_DELAY_MS);
++        }
++    }
++
++    /** Asks for Wi-Fi during a call. This changes nothing while there is no Wi-Fi. */
++    private void updateWifiRequest() {
++        final boolean needed = mImsPhone != null
++                && mImsPhone.getState() != PhoneConstants.State.IDLE;
++        if (needed == mWifiRequested) return;
++        mWifiRequested = needed;
++        if (needed) {
++            mConnectivityManager.requestNetwork(newWifiRequest().build(), mWifiRequestCallback,
++                    this);
++        } else {
++            mConnectivityManager.unregisterNetworkCallback(mWifiRequestCallback);
++        }
++    }
++
++    private void onCheck() {
++        if (!mLost) return;
++        if (!isImsWanted()) {
++            log("IMS is not wanted now");
++            mLost = false;
++            return;
++        }
++        for (Phone phone : PhoneFactory.getPhones()) {
++            if (phone.getState() != PhoneConstants.State.IDLE) {
++                scheduleCheck(IN_CALL_RETRY_MS);
++                return;
++            }
++        }
++        if (!isImsVoiceAvailableOnCellular()) {
++            sendEmptyMessageDelayed(EVENT_CHECK, NOT_READY_RETRY_MS);
++            return;
++        }
++        mRestarts++;
++        log("IMS did not come back, restarting the radio, attempt " + mRestarts);
++        mWakeLock.acquire(WAKE_LOCK_MS);
++        setRadioPower(false);
++        sendEmptyMessageDelayed(EVENT_RADIO_ON, RADIO_OFF_MS);
++    }
++
++    private void onRadioOn() {
++        setRadioPower(true);
++        if (mRestarts <= RESTART_RETRY_MS.length) {
++            sendEmptyMessageDelayed(EVENT_CHECK, RESTART_RETRY_MS[mRestarts - 1]);
++        }
++    }
++
++    /** The phone can be asleep when it leaves Wi-Fi, so short waits keep it awake. */
++    private void scheduleCheck(long delayMillis) {
++        removeMessages(EVENT_CHECK);
++        if (delayMillis <= CHECK_DELAY_MS) mWakeLock.acquire(WAKE_LOCK_MS);
++        sendEmptyMessageDelayed(EVENT_CHECK, delayMillis);
++    }
++
++    private void setRadioPower(boolean on) {
++        mRadioOff = !on;
++        mPhone.setRadioPowerForReason(on, false /* forEmergencyCall */,
++                false /* isSelectedPhoneForEmergencyCall */, false /* forceApply */,
++                TelephonyManager.RADIO_POWER_REASON_CARRIER);
++    }
++
++    private boolean isImsWanted() {
++        return SubscriptionManager.isValidSubscriptionId(mPhone.getSubId())
++                && mPhone.getServiceStateTracker().getDesiredPowerState()
++                && mPhone.getServiceStateTracker().getRadioPowerOffReasons().isEmpty()
++                && ImsManager.getInstance(mPhone.getContext(), mPhone.getPhoneId())
++                        .isEnhanced4gLteModeSettingEnabledByUser();
++    }
++
++    private boolean isImsVoiceAvailableOnCellular() {
++        final NetworkRegistrationInfo info = mPhone.getServiceState().getNetworkRegistrationInfo(
++                NetworkRegistrationInfo.DOMAIN_PS, AccessNetworkConstants.TRANSPORT_TYPE_WWAN);
++        if (info == null || !info.isInService()) return false;
++        final int networkType = info.getAccessNetworkTechnology();
++        if (networkType != TelephonyManager.NETWORK_TYPE_LTE
++                && networkType != TelephonyManager.NETWORK_TYPE_LTE_CA
++                && networkType != TelephonyManager.NETWORK_TYPE_NR) {
++            return false;
++        }
++        final DataSpecificRegistrationInfo data = info.getDataSpecificInfo();
++        final VopsSupportInfo vops = data != null ? data.getVopsSupportInfo() : null;
++        return vops == null || vops.isVopsSupported();
++    }
++
++    private void log(String s) {
++        Rlog.i(TAG, "[" + mPhone.getPhoneId() + "] " + s);
++    }
++}
+diff --git a/src/java/com/android/internal/telephony/data/IwlanRilDataService.java b/src/java/com/android/internal/telephony/data/IwlanRilDataService.java
+index 09372526af..b961318506 100644
+--- a/src/java/com/android/internal/telephony/data/IwlanRilDataService.java
++++ b/src/java/com/android/internal/telephony/data/IwlanRilDataService.java
+@@ -4,6 +4,10 @@
+ 
+ package com.android.internal.telephony.data;
+ 
++import android.os.Looper;
++import android.util.SparseArray;
++
++import com.android.internal.telephony.PhoneFactory;
+ import com.android.telephony.Rlog;
+ 
+ /**
+@@ -15,9 +19,28 @@ import com.android.telephony.Rlog;
+ public class IwlanRilDataService extends CellularDataService {
+     private static final String TAG = IwlanRilDataService.class.getSimpleName();
+ 
++    /** One for each slot, they bring IMS back when the modem loses it on leaving Wi-Fi. */
++    private final SparseArray<ImsWifiExitMonitor> mImsMonitors = new SparseArray<>();
++
+     @Override
+     public DataServiceProvider onCreateDataServiceProvider(int slotIndex) {
+         Rlog.d(TAG, "IWLAN data service over the RIL for slot " + slotIndex);
+-        return super.onCreateDataServiceProvider(slotIndex);
++        final DataServiceProvider provider = super.onCreateDataServiceProvider(slotIndex);
++        synchronized (mImsMonitors) {
++            if (provider != null && mImsMonitors.get(slotIndex) == null) {
++                mImsMonitors.put(slotIndex, new ImsWifiExitMonitor(
++                        PhoneFactory.getPhone(slotIndex), Looper.getMainLooper()));
++            }
++        }
++        return provider;
++    }
++
++    @Override
++    public void onDestroy() {
++        synchronized (mImsMonitors) {
++            for (int i = 0; i < mImsMonitors.size(); i++) mImsMonitors.valueAt(i).stop();
++            mImsMonitors.clear();
++        }
++        super.onDestroy();
+     }
+ }
+-- 
+2.47.3
+
