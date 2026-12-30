@@ -1,0 +1,232 @@
+From 99eb2f85682a2977372d899f095e0ec75b440c81 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:32:14 +0100
+Subject: [PATCH] Wifi: read the level during phone calls for drivers that do
+ not report it
+
+Wi-Fi calling registers network callbacks with signal thresholds and leaves
+Wi-Fi when one is crossed. RssiMonitor passes them to the driver, but the
+MediaTek driver of a POCO X7 Pro (wlan_drv_gen4m_6899) accepts them and never
+reports anything: with a threshold of -47 dBm and a real level of -50 dBm no
+event came. The regular polling hides that only partly. It stops when the
+screen is turned off, and it updates the network capabilities only when the
+number of bars changes, so -78 dBm can become -87 dBm unnoticed.
+
+A call that left home with the screen off kept a level of -67 dBm for 101
+seconds, while the real one fell to -94 dBm, and dropped.
+
+CallRssiPoller reads the level every second during a phone call, or every 3
+seconds while the call is not on Wi-Fi, and updates the capabilities when a
+requested threshold is crossed. Without a call or without thresholds it does
+nothing. The regular polling and its interval stay as they are, because the
+network scoring depends on them.
+
+Checked with javac against the real sources and in a simulation. On the
+phone the level was read every 3 seconds from a shell instead: the modem then
+moved a call to LTE at -76 dBm, back to Wi-Fi at -57 dBm, and kept it on
+Wi-Fi at -89 dBm where LTE was at -140 dBm. Not built.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ .../android/server/wifi/CallRssiPoller.java   | 133 ++++++++++++++++++
+ .../android/server/wifi/ClientModeImpl.java   |  16 ++-
+ 2 files changed, 148 insertions(+), 1 deletion(-)
+ create mode 100644 service/java/com/android/server/wifi/CallRssiPoller.java
+
+diff --git a/service/java/com/android/server/wifi/CallRssiPoller.java b/service/java/com/android/server/wifi/CallRssiPoller.java
+new file mode 100644
+index 0000000000..84e78f3f0e
+--- /dev/null
++++ b/service/java/com/android/server/wifi/CallRssiPoller.java
+@@ -0,0 +1,133 @@
++/*
++ * SPDX-FileCopyrightText: 3Rr0rExE404
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.server.wifi;
++
++import android.annotation.NonNull;
++import android.content.Context;
++import android.media.AudioManager;
++import android.net.wifi.WifiInfo;
++import android.os.Build;
++import android.os.Handler;
++import android.os.Looper;
++import android.util.Log;
++
++import androidx.annotation.RequiresApi;
++
++import com.android.modules.utils.HandlerExecutor;
++import com.android.server.wifi.util.RssiUtil;
++
++/**
++ * Reads the Wi-Fi level during phone calls and passes it on when it crosses a requested threshold.
++ *
++ * Wi-Fi calling asks for the level with thresholds, so that a call can leave Wi-Fi before it
++ * breaks up. The driver should report them, see {@link RssiMonitor}, but some drivers never do.
++ * The regular polling is not enough then: it stops while the screen is off, and it passes a new
++ * level on only when the number of bars changes. That polling stays as it is, because the scoring
++ * of the network depends on its interval.
++ */
++@RequiresApi(Build.VERSION_CODES.S)
++class CallRssiPoller {
++    private static final String TAG = "CallRssiPoller";
++
++    private static final long INTERVAL_ON_WIFI_MS = 1_000;
++    /** The call is not on Wi-Fi, so the level only decides when it can come back. */
++    private static final long INTERVAL_ON_CELLULAR_MS = 3_000;
++
++    private final Context mContext;
++    private final Handler mHandler;
++    private final WifiInfo mWifiInfo;
++    private final WifiNative mWifiNative;
++    private final String mInterfaceName;
++    private final WifiCarrierInfoManager mWifiCarrierInfoManager;
++    private final Runnable mReportLevel;
++    private final Runnable mPoll = this::poll;
++    private final AudioManager.OnModeChangedListener mAudioModeListener = this::onAudioModeChanged;
++
++    private AudioManager mAudioManager;
++    private int[] mThresholds = {};
++    private boolean mListening;
++    private boolean mPolling;
++    private int mReportedRssi = WifiInfo.INVALID_RSSI;
++
++    /**
++     * @param looper the Wi-Fi thread, all methods must be called on it
++     * @param reportLevel passes the level in {@code wifiInfo} on to the owners of the thresholds
++     */
++    CallRssiPoller(@NonNull Context context, @NonNull Looper looper, @NonNull WifiInfo wifiInfo,
++            @NonNull WifiNative wifiNative, @NonNull String interfaceName,
++            @NonNull WifiCarrierInfoManager wifiCarrierInfoManager, @NonNull Runnable reportLevel) {
++        mContext = context;
++        mHandler = new Handler(looper);
++        mWifiInfo = wifiInfo;
++        mWifiNative = wifiNative;
++        mInterfaceName = interfaceName;
++        mWifiCarrierInfoManager = wifiCarrierInfoManager;
++        mReportLevel = reportLevel;
++    }
++
++    /** Sets the levels that somebody asked for. Without any there is no polling. */
++    void setThresholds(@NonNull int[] thresholds) {
++        mThresholds = thresholds.clone();
++        final boolean needed = thresholds.length != 0;
++        if (needed == mListening) return;
++        if (mAudioManager == null) mAudioManager = mContext.getSystemService(AudioManager.class);
++        if (mAudioManager == null) return;
++        mListening = needed;
++        if (needed) {
++            mAudioManager.addOnModeChangedListener(new HandlerExecutor(mHandler),
++                    mAudioModeListener);
++            onAudioModeChanged(mAudioManager.getMode());
++        } else {
++            mAudioManager.removeOnModeChangedListener(mAudioModeListener);
++            setPolling(false);
++        }
++    }
++
++    /** Stops until new thresholds come, for a disconnected network. */
++    void reset() {
++        setThresholds(new int[0]);
++        mReportedRssi = WifiInfo.INVALID_RSSI;
++    }
++
++    /** Remembers the level that the owners of the thresholds know. */
++    void onLevelReported(int rssi) {
++        mReportedRssi = rssi;
++    }
++
++    private void onAudioModeChanged(int mode) {
++        // A change that was on its way can still come after the listener is removed.
++        if (mListening) setPolling(mode == AudioManager.MODE_IN_CALL);
++    }
++
++    private void setPolling(boolean polling) {
++        if (polling == mPolling) return;
++        mPolling = polling;
++        Log.d(TAG, mInterfaceName + (polling ? ": call started" : ": stopped"));
++        if (polling) {
++            poll();
++        } else {
++            mHandler.removeCallbacks(mPoll);
++        }
++    }
++
++    private void poll() {
++        mHandler.postDelayed(mPoll, mWifiCarrierInfoManager.isWifiCallingAvailable()
++                ? INTERVAL_ON_WIFI_MS : INTERVAL_ON_CELLULAR_MS);
++        final WifiSignalPollResults results = mWifiNative.signalPoll(mInterfaceName);
++        if (results == null) return;
++        final int rssi = RssiUtil.calculateAdjustedRssi(results.getRssi());
++        if (rssi == WifiInfo.INVALID_RSSI) return;
++        mWifiInfo.setRssi(rssi);
++        if (isThresholdBetween(mReportedRssi, rssi)) mReportLevel.run();
++    }
++
++    private boolean isThresholdBetween(int oldRssi, int newRssi) {
++        for (int threshold : mThresholds) {
++            if ((oldRssi >= threshold) != (newRssi >= threshold)) return true;
++        }
++        return false;
++    }
++}
+diff --git a/service/java/com/android/server/wifi/ClientModeImpl.java b/service/java/com/android/server/wifi/ClientModeImpl.java
+index 604f05db81..603dbd27c1 100644
+--- a/service/java/com/android/server/wifi/ClientModeImpl.java
++++ b/service/java/com/android/server/wifi/ClientModeImpl.java
+@@ -270,6 +270,7 @@ public class ClientModeImpl extends StateMachine implements ClientMode {
+     private final PasspointManager mPasspointManager;
+     private final WifiDataStall mWifiDataStall;
+     private final RssiMonitor mRssiMonitor;
++    private final @Nullable CallRssiPoller mCallRssiPoller;
+     private final MboOceController mMboOceController;
+     private final McastLockManagerFilterController mMcastLockManagerFilterController;
+     private final ActivityManager mActivityManager;
+@@ -924,6 +925,14 @@ public class ClientModeImpl extends StateMachine implements ClientMode {
+                     updateCurrentConnectionInfo();
+                 },
+                 mDeviceConfigFacade);
++        mCallRssiPoller = SdkLevel.isAtLeastS()
++                ? new CallRssiPoller(mContext, looper, mWifiInfo, mWifiNative, mInterfaceName,
++                        mWifiCarrierInfoManager,
++                        () -> {
++                            updateCapabilities();
++                            updateCurrentConnectionInfo();
++                        })
++                : null;
+ 
+         enableVerboseLogging(verboseLoggingEnabled);
+ 
+@@ -3734,6 +3743,7 @@ public class ClientModeImpl extends StateMachine implements ClientMode {
+                     + newConnectionInProgress, new Throwable());
+         }
+ 
++        if (mCallRssiPoller != null) mCallRssiPoller.reset();
+         if (isPrimary()) {
+             WifiConfiguration wifiConfig = getConnectedWifiConfigurationInternal();
+             if (wifiConfig != null) {
+@@ -5733,6 +5743,7 @@ public class ClientModeImpl extends StateMachine implements ClientMode {
+             return;
+         }
+         mNetworkAgent.sendNetworkCapabilitiesAndCache(networkCapabilities);
++        if (mCallRssiPoller != null) mCallRssiPoller.onLevelReported(mWifiInfo.getRssi());
+     }
+ 
+     private void removeCurrentNetworkAndNativeData(int networkId) {
+@@ -5871,7 +5882,10 @@ public class ClientModeImpl extends StateMachine implements ClientMode {
+                 return;
+             }
+             mWifiThreadRunner.post(
+-                    () -> mRssiMonitor.updateAppThresholdsAndStartMonitor(thresholds),
++                    () -> {
++                        mRssiMonitor.updateAppThresholdsAndStartMonitor(thresholds);
++                        if (mCallRssiPoller != null) mCallRssiPoller.setThresholds(thresholds);
++                    },
+                     TAG + "#onSignalStrengthThresholdsUpdated");
+         }
+ 
+-- 
+2.47.3
+
