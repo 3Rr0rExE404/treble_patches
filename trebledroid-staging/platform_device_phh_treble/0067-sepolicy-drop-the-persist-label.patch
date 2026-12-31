@@ -1,0 +1,43 @@
+From c6a44aa1789fd2b91a52a1dc2c87d9fef388cabc Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 02:51:08 +0100
+Subject: [PATCH] sepolicy: drop the /persist label
+
+TrebleDroid labels /persist since 6b9dc38 (2026-12-24). The generic_arm64
+board, which our products build on, has the same line in its own policy
+(build/make/target/board/generic_arm64/sepolicy), so the build stops:
+
+  file_contexts.concat.tmp: Multiple same specifications for /persist(/.*)?.
+
+The label stays in the image through the policy of the board, as in earlier
+builds.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ sepolicy/file_contexts | 1 -
+ sepolicy/persist.te    | 1 -
+ 2 files changed, 2 deletions(-)
+ delete mode 100644 sepolicy/persist.te
+
+diff --git a/sepolicy/file_contexts b/sepolicy/file_contexts
+index 98f6259..851924b 100644
+--- a/sepolicy/file_contexts
++++ b/sepolicy/file_contexts
+@@ -19,7 +19,6 @@
+ /(system_ext|system/system_ext)/bin/hw/android\.hardware\.audio\.parameter_parser\.example_service u:object_r:audio_vendor_parameter_parser_exec:s0
+ 
+ /efs u:object_r:efs_file:s0
+-/persist(/.*)?          u:object_r:persist_file:s0
+ 
+ /dev/smcinvoke u:object_r:smcinvoke_device:s0
+ /system/bin/hw/android\.hardware\.bluetooth\.audio-service-system u:object_r:hal_audio_sysbta_exec:s0
+diff --git a/sepolicy/persist.te b/sepolicy/persist.te
+deleted file mode 100644
+index cbc7539..0000000
+--- a/sepolicy/persist.te
++++ /dev/null
+@@ -1 +0,0 @@
+-type persist_file, file_type;
+-- 
+2.47.3
+
