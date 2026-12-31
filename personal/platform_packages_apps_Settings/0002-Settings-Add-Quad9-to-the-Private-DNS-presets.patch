@@ -1,4 +1,4 @@
-From 0a87da0a5d3e6c562ad5958e1800835e1e69c222 Mon Sep 17 00:00:00 2001
+From 19cead4a052e74101205e37819bf7d2d19584cdc Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sat, 5 Dec 2026 03:02:10 +0100
 Subject: [PATCH] Settings: Add Quad9 to the Private DNS presets
@@ -12,16 +12,19 @@ The default mode is not changed: it stays "Automatic", which keeps
 using the DNS server provided by the network, so local domains keep
 working unless the user picks a provider.
 
+LineageOS remembers a custom hostname when Cloudflare replaces it. Quad9
+does the same, and neither preset is remembered as a custom hostname.
+
 Assisted-by: LLM - Claude Opus 5.5
 ---
- res/layout/private_dns_mode_dialog.xml           |  4 ++++
- res/values/cm_strings.xml                        |  2 ++
- .../network/PrivateDnsModeDialogPreference.java  | 16 ++++++++++++++++
- .../network/PrivateDnsPreferenceController.java  |  5 +++++
- 4 files changed, 27 insertions(+)
+ res/layout/private_dns_mode_dialog.xml        |  4 +++
+ res/values/cm_strings.xml                     |  2 ++
+ .../PrivateDnsModeDialogPreference.java       | 32 ++++++++++++++-----
+ .../PrivateDnsPreferenceController.java       |  5 +++
+ 4 files changed, 35 insertions(+), 8 deletions(-)
 
 diff --git a/res/layout/private_dns_mode_dialog.xml b/res/layout/private_dns_mode_dialog.xml
-index 3fc45db..cd53c01 100644
+index 3fc45dbbb8e..cd53c01cecc 100644
 --- a/res/layout/private_dns_mode_dialog.xml
 +++ b/res/layout/private_dns_mode_dialog.xml
 @@ -41,6 +41,10 @@
@@ -36,7 +39,7 @@ index 3fc45db..cd53c01 100644
                  android:id="@+id/private_dns_mode_opportunistic"
                  layout="@layout/preference_widget_dialog_radiobutton"/>
 diff --git a/res/values/cm_strings.xml b/res/values/cm_strings.xml
-index 8b8d9ff..42f54e4 100644
+index 8b8d9ffa110..42f54e40b84 100644
 --- a/res/values/cm_strings.xml
 +++ b/res/values/cm_strings.xml
 @@ -19,6 +19,8 @@
@@ -49,16 +52,18 @@ index 8b8d9ff..42f54e4 100644
      <!-- Advanced keyboard settings -->
      <string name="keyboard_extras_title">Extras</string>
 diff --git a/src/com/android/settings/network/PrivateDnsModeDialogPreference.java b/src/com/android/settings/network/PrivateDnsModeDialogPreference.java
-index 1c5258d..8190560 100644
+index fac8af3d96e..96f4f166940 100644
 --- a/src/com/android/settings/network/PrivateDnsModeDialogPreference.java
 +++ b/src/com/android/settings/network/PrivateDnsModeDialogPreference.java
-@@ -74,11 +74,13 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
+@@ -74,6 +74,7 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
  
      // Only used in Settings, update on additions to ConnectivitySettingsUtils
      private static final int PRIVATE_DNS_MODE_CLOUDFLARE = 4;
 +    private static final int PRIVATE_DNS_MODE_QUAD9 = 5;
+     private static final String PREFS_NAME = "private_dns_prefs";
+     private static final String KEY_LAST_CUSTOM_HOSTNAME = "last_custom_hostname";
  
-     static {
+@@ -81,6 +82,7 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
          PRIVATE_DNS_MAP = new HashMap<>();
          PRIVATE_DNS_MAP.put(PRIVATE_DNS_MODE_OFF, R.id.private_dns_mode_off);
          PRIVATE_DNS_MAP.put(PRIVATE_DNS_MODE_CLOUDFLARE, R.id.private_dns_mode_cloudflare);
@@ -66,7 +71,7 @@ index 1c5258d..8190560 100644
          PRIVATE_DNS_MAP.put(PRIVATE_DNS_MODE_OPPORTUNISTIC, R.id.private_dns_mode_opportunistic);
          PRIVATE_DNS_MAP.put(PRIVATE_DNS_MODE_PROVIDER_HOSTNAME, R.id.private_dns_mode_provider);
      }
-@@ -146,8 +148,12 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
+@@ -148,8 +150,12 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
                      ConnectivitySettingsManager.getPrivateDnsHostname(context);
              final String cloudflareHostname =
                      context.getString(R.string.private_dns_hostname_cloudflare);
@@ -79,7 +84,7 @@ index 1c5258d..8190560 100644
              }
          }
          mRadioGroup = view.findViewById(R.id.private_dns_radio_group);
-@@ -160,6 +166,9 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
+@@ -162,6 +168,9 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
          final RadioButton cloudflareRadioButton =
                  view.findViewById(R.id.private_dns_mode_cloudflare);
          cloudflareRadioButton.setText(R.string.private_dns_mode_cloudflare);
@@ -89,7 +94,19 @@ index 1c5258d..8190560 100644
          final RadioButton opportunisticRadioButton =
                  view.findViewById(R.id.private_dns_mode_opportunistic);
          opportunisticRadioButton.setText(
-@@ -197,6 +206,8 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
+@@ -172,10 +181,8 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
+         mHostnameLayout = view.findViewById(R.id.private_dns_mode_provider_hostname_layout);
+         mHostnameText = view.findViewById(R.id.private_dns_mode_provider_hostname);
+         if (mHostnameText != null) {
+-            final String cloudflareHostname =
+-                    context.getString(R.string.private_dns_hostname_cloudflare);
+             String hostname = ConnectivitySettingsManager.getPrivateDnsHostname(context);
+-            if (hostname == null || hostname.isEmpty() || hostname.equals(cloudflareHostname)) {
++            if (hostname == null || hostname.isEmpty() || isPresetHostname(context, hostname)) {
+                 final String backup = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                         .getString(KEY_LAST_CUSTOM_HOSTNAME, "");
+                 if (!backup.isEmpty()) {
+@@ -209,6 +216,8 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
              mMode = PRIVATE_DNS_MODE_OFF;
          } else if (checkedId == R.id.private_dns_mode_cloudflare) {
              mMode = PRIVATE_DNS_MODE_CLOUDFLARE;
@@ -98,20 +115,43 @@ index 1c5258d..8190560 100644
          } else if (checkedId == R.id.private_dns_mode_opportunistic) {
              mMode = PRIVATE_DNS_MODE_OPPORTUNISTIC;
          } else if (checkedId == R.id.private_dns_mode_provider) {
-@@ -292,6 +303,11 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
-                     context.getString(R.string.private_dns_hostname_cloudflare);
-             ConnectivitySettingsManager.setPrivateDnsHostname(context, cloudflareHostname);
+@@ -299,17 +308,18 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
+ 
+             ConnectivitySettingsManager.setPrivateDnsHostname(context,
+                     mHostnameText.getText().toString());
+-        } else if (mMode == PRIVATE_DNS_MODE_CLOUDFLARE) {
+-            final String cloudflareHostname =
+-                    context.getString(R.string.private_dns_hostname_cloudflare);
++        } else if (mMode == PRIVATE_DNS_MODE_CLOUDFLARE || mMode == PRIVATE_DNS_MODE_QUAD9) {
++            final String presetHostname = context.getString(mMode == PRIVATE_DNS_MODE_QUAD9
++                    ? R.string.private_dns_hostname_quad9
++                    : R.string.private_dns_hostname_cloudflare);
+             final String currentHostname =
+                     ConnectivitySettingsManager.getPrivateDnsHostname(context);
+             if (currentHostname != null && !currentHostname.isEmpty()
+-                    && !currentHostname.equals(cloudflareHostname)) {
++                    && !isPresetHostname(context, currentHostname)) {
+                 context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                         .putString(KEY_LAST_CUSTOM_HOSTNAME, currentHostname).apply();
+             }
+-            ConnectivitySettingsManager.setPrivateDnsHostname(context, cloudflareHostname);
++            ConnectivitySettingsManager.setPrivateDnsHostname(context, presetHostname);
              modeToSet = PRIVATE_DNS_MODE_PROVIDER_HOSTNAME;
-+        } else if (mMode == PRIVATE_DNS_MODE_QUAD9) {
-+            final String quad9Hostname =
-+                    context.getString(R.string.private_dns_hostname_quad9);
-+            ConnectivitySettingsManager.setPrivateDnsHostname(context, quad9Hostname);
-+            modeToSet = PRIVATE_DNS_MODE_PROVIDER_HOSTNAME;
          }
  
-         ConnectivitySettingsManager.setPrivateDnsMode(context, modeToSet);
+@@ -322,4 +332,10 @@ public class PrivateDnsModeDialogPreference extends CustomDialogPreferenceCompat
+             dialog.dismiss();
+         }
+     }
++
++    /** Whether the hostname belongs to a preset, so it is not one the user typed. */
++    private static boolean isPresetHostname(Context context, String hostname) {
++        return hostname.equals(context.getString(R.string.private_dns_hostname_cloudflare))
++                || hostname.equals(context.getString(R.string.private_dns_hostname_quad9));
++    }
+ }
 diff --git a/src/com/android/settings/network/PrivateDnsPreferenceController.java b/src/com/android/settings/network/PrivateDnsPreferenceController.java
-index 9a80d0d..fde3da4 100644
+index 9a80d0d0b6b..fde3da4edd0 100644
 --- a/src/com/android/settings/network/PrivateDnsPreferenceController.java
 +++ b/src/com/android/settings/network/PrivateDnsPreferenceController.java
 @@ -149,6 +149,11 @@ public class PrivateDnsPreferenceController extends BasePreferenceController
@@ -126,3 +166,6 @@ index 9a80d0d..fde3da4 100644
                  return privateDnsHostname;
          }
          return "";
+-- 
+2.47.3
+
