@@ -1,34 +1,40 @@
-From 196252e6753e9dec4f1862695351f84d85d50a4c Mon Sep 17 00:00:00 2001
+From 607812e86a97e27d38ba57c372cfb419a1ce9452 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 00:28:52 +0100
-Subject: [PATCH 12/12] audiopolicy: send the in-call level to MediaTek HALs as
+Subject: [PATCH] audiopolicy: send the in-call level to MediaTek HALs as
  volumeIndex
 
 MediaTek audio HALs set the in-call level of their speech processing from
-the volumeIndex parameter (levels 0-7), which their stock audio policy
-extension sends with volumeStreamType and volumeDevice on every voice
-volume change. setVoiceVolume reaches the HAL too, but with a flat speech
-gain table, as on Xiaomi phones, it changes nothing and calls stay at full
-volume whatever the slider says.
+the volumeIndex parameter, which their stock audio policy extension sends
+with volumeStreamType and volumeDevice on every voice volume change.
+setVoiceVolume reaches the HAL too, but with a flat speech gain table, as
+on Xiaomi phones, it changes nothing and calls stay at full volume
+whatever the slider says.
 
-When sys.phh.mtk_voice_volume_index is set, send the voice volume as
+When sys.phh.mtk_voice_volume_index is set, send the volume as
 "volumeStreamType=0;volumeDevice=<device>;volumeIndex=<level>" next to
-setVoiceVolume, with the volume steps spread over levels 1 to 7 (level 0
-is what the HAL uses before any index, at full volume). Bluetooth SCO and
-LE calls keep host-side volume and are left alone.
+setVoiceVolume. The level is the volume step, as in the stock extension:
+the speech tuning of a POCO X7 Pro and a POCO X8 Pro (FV-SAM-MTKXX.dat)
+has 11 levels for the 11 volume steps of these phones, from about -28 to
+0 dB on the earpiece. With fewer than 7 steps they spread over levels 1
+to 7. Level 0 is no level at all, at full volume. Bluetooth SCO and LE
+calls keep host-side volume and are left alone.
 
 Tested on a POCO X7 Pro (MT6899) by sending the parameter to the HAL by
-hand during a call: level 1 is quiet and level 7 is loud on the earpiece.
+hand during a call: level 1 is quiet and level 7 is louder on the
+earpiece. The levels above 7 come from the tuning file and the stock
+extension, they have not been compared by ear.
 
 Assisted-by: LLM - Claude Opus 5.5
+Assisted-by: LLM - Claude Opus 5.6
 Change-Id: I4a6f13934399fe8434b5a29a52efa330314a9799
 ---
- .../managerdefault/AudioPolicyManager.cpp     | 28 +++++++++++++++++++
+ .../managerdefault/AudioPolicyManager.cpp     | 29 +++++++++++++++++++
  .../managerdefault/AudioPolicyManager.h       |  4 +++
- 2 files changed, 32 insertions(+)
+ 2 files changed, 33 insertions(+)
 
 diff --git a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
-index 18636aa686..cb8a57a8b4 100644
+index 25e5208c40..4ad1fe3a06 100644
 --- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
 +++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
 @@ -9382,6 +9382,9 @@ status_t AudioPolicyManager::checkAndSetVolume(IVolumeCurves &curves,
@@ -41,26 +47,27 @@ index 18636aa686..cb8a57a8b4 100644
          }
      }
      return NO_ERROR;
-@@ -9408,6 +9411,31 @@ void AudioPolicyManager::setVoiceVolume(
+@@ -9408,6 +9411,32 @@ void AudioPolicyManager::setVoiceVolume(
      }
  }
  
 +// MediaTek audio HALs set the in-call level of their speech processing from the volumeIndex
-+// parameter, levels 0-7 (AudioALSAStreamManager::setVolumeIndex); with a flat speech gain table,
-+// as on Xiaomi phones, setVoiceVolume alone leaves calls at full volume. Their stock audio policy
-+// extension sends it on every voice volume change. The boot script sets the property on them.
++// parameter (AudioALSAStreamManager::setVolumeIndex); with a flat speech gain table, as on Xiaomi
++// phones, setVoiceVolume alone leaves calls at full volume. Their stock audio policy extension
++// sends it on every voice volume change. The boot script sets the property on them.
 +void AudioPolicyManager::sendMtkVoiceVolumeIndex(int index, IVolumeCurves &curves,
 +                                                 const DeviceTypeSet& deviceTypes, int delayMs) {
 +    if (!property_get_bool("sys.phh.mtk_voice_volume_index", false)) return;
 +
-+    // Level 0 is what the HAL uses before any index arrives, at full volume, so the volume
-+    // steps spread over levels 1 (quietest) to 7.
++    // Level 0 is no level at all, at full volume. The speech tuning of phones with more than 7
++    // volume steps has a level for each, on others the steps spread over levels 1 to 7.
 +    const int minIndex = curves.getVolumeIndexMin();
 +    const int maxIndex = curves.getVolumeIndexMax();
-+    int halIndex = 7;
++    const int maxLevel = std::max(7, maxIndex);
++    int halIndex = maxLevel;
 +    if (maxIndex > minIndex) {
 +        const int step = std::clamp(index, minIndex, maxIndex) - minIndex;
-+        halIndex = 1 + (step * 6 + (maxIndex - minIndex) / 2) / (maxIndex - minIndex);
++        halIndex = 1 + (step * (maxLevel - 1) + (maxIndex - minIndex) / 2) / (maxIndex - minIndex);
 +    }
 +    mpClientInterface->setParameters(AUDIO_IO_HANDLE_NONE,
 +            String8::format("volumeStreamType=%d;volumeDevice=%u;volumeIndex=%d",

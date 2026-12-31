@@ -1,4 +1,4 @@
-From 93f199f0e205704fe72cbb1bda9635a4de01975e Mon Sep 17 00:00:00 2001
+From e524b97b6b86cf4bc30dae1d2a0696ade213ffaa Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 00:55:23 +0100
 Subject: [PATCH] audio: let MediaTek HALs set the in-call volume
@@ -18,17 +18,40 @@ persistent properties are loaded and before audioserver starts.
 
 Ship the parser and give it the stock SELinux domain and labels.
 
+MtkInCallService sends the same parameter on its own scale, and with the
+parser its values reach the AIDL HAL too. In a call on a POCO X7 Pro both
+answered every press of a volume key, in random order, and the last one
+won. Start the service only when the audio policy does not send the level.
+
 Assisted-by: LLM - Claude Opus 5.5
+Assisted-by: LLM - Claude Opus 5.6
 ---
- base.mk                            |  4 ++++
- phh-on-data.sh                     | 22 ++++++++++++++++++++++
- sepolicy/audio_parameter_parser.te | 21 +++++++++++++++++++++
- sepolicy/file_contexts             |  2 ++
- sepolicy/service_contexts          |  3 +++
- vndk.rc                            |  5 +++++
- 6 files changed, 57 insertions(+)
+ .../OnLockedBootCompleteReceiver.java         |  5 +++++
+ base.mk                                       |  4 ++++
+ phh-on-data.sh                                | 22 +++++++++++++++++++
+ sepolicy/audio_parameter_parser.te            | 21 ++++++++++++++++++
+ sepolicy/file_contexts                        |  2 ++
+ sepolicy/service_contexts                     |  3 +++
+ vndk.rc                                       |  5 +++++
+ 7 files changed, 62 insertions(+)
  create mode 100644 sepolicy/audio_parameter_parser.te
 
+diff --git a/app/InCallService/src/org/lineageos/mediatek/incallservice/OnLockedBootCompleteReceiver.java b/app/InCallService/src/org/lineageos/mediatek/incallservice/OnLockedBootCompleteReceiver.java
+index 0f24dcf..4154c90 100644
+--- a/app/InCallService/src/org/lineageos/mediatek/incallservice/OnLockedBootCompleteReceiver.java
++++ b/app/InCallService/src/org/lineageos/mediatek/incallservice/OnLockedBootCompleteReceiver.java
+@@ -16,6 +16,11 @@ public class OnLockedBootCompleteReceiver extends BroadcastReceiver {
+             Log.i(LOG_TAG, "Not a mediatek, byebye");
+             return;
+         }
++        // The audio policy sends the level then, see phh-on-data.sh. Two senders would fight.
++        if (android.os.SystemProperties.getBoolean("sys.phh.mtk_voice_volume_index", false)) {
++            Log.i(LOG_TAG, "The audio policy sets the in-call volume");
++            return;
++        }
+ 
+         Intent sIntent = new Intent(context, VolumeChangeService.class);
+         context.startService(sIntent);
 diff --git a/base.mk b/base.mk
 index 0b0a48a..de005e8 100644
 --- a/base.mk

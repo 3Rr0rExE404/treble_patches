@@ -1,4 +1,4 @@
-From 99eb2f85682a2977372d899f095e0ec75b440c81 Mon Sep 17 00:00:00 2001
+From 731c4cae43b5286decfbf0751395449720aa2772 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:32:14 +0100
 Subject: [PATCH] Wifi: read the level during phone calls for drivers that do
@@ -21,24 +21,31 @@ requested threshold is crossed. Without a call or without thresholds it does
 nothing. The regular polling and its interval stay as they are, because the
 network scoring depends on them.
 
-Checked with javac against the real sources and in a simulation. On the
-phone the level was read every 3 seconds from a shell instead: the modem then
-moved a call to LTE at -76 dBm, back to Wi-Fi at -57 dBm, and kept it on
-Wi-Fi at -89 dBm where LTE was at -140 dBm. Not built.
+The CPU sleeps during calls while the screen is off, up to 172 seconds in a
+row on the same phone, and the handler stands still then. So a wake lock is
+held while the call is on Wi-Fi. A call that has moved to cellular does not
+need it. On that phone calls with the screen off took about 220 mA with the
+CPU asleep and 310 mA with it awake.
+
+Tested on the phone with the wake lock taken from a shell instead: a call
+that left home with the screen off moved to LTE at -77 dBm without a gap in
+the voice, and a later one stayed on Wi-Fi after coming back. The wake lock
+in this patch was checked with javac and in a simulation with a sleeping
+CPU, not on a phone.
 
 Assisted-by: LLM - Claude Opus 5.6
 ---
- .../android/server/wifi/CallRssiPoller.java   | 133 ++++++++++++++++++
- .../android/server/wifi/ClientModeImpl.java   |  16 ++-
- 2 files changed, 148 insertions(+), 1 deletion(-)
+ .../android/server/wifi/CallRssiPoller.java   | 145 ++++++++++++++++++
+ .../android/server/wifi/ClientModeImpl.java   |  16 +-
+ 2 files changed, 160 insertions(+), 1 deletion(-)
  create mode 100644 service/java/com/android/server/wifi/CallRssiPoller.java
 
 diff --git a/service/java/com/android/server/wifi/CallRssiPoller.java b/service/java/com/android/server/wifi/CallRssiPoller.java
 new file mode 100644
-index 0000000000..84e78f3f0e
+index 0000000000..2279df3e0a
 --- /dev/null
 +++ b/service/java/com/android/server/wifi/CallRssiPoller.java
-@@ -0,0 +1,133 @@
+@@ -0,0 +1,145 @@
 +/*
 + * SPDX-FileCopyrightText: 3Rr0rExE404
 + * SPDX-License-Identifier: Apache-2.0
@@ -53,6 +60,7 @@ index 0000000000..84e78f3f0e
 +import android.os.Build;
 +import android.os.Handler;
 +import android.os.Looper;
++import android.os.PowerManager;
 +import android.util.Log;
 +
 +import androidx.annotation.RequiresApi;
@@ -68,6 +76,9 @@ index 0000000000..84e78f3f0e
 + * The regular polling is not enough then: it stops while the screen is off, and it passes a new
 + * level on only when the number of bars changes. That polling stays as it is, because the scoring
 + * of the network depends on its interval.
++ *
++ * The CPU sleeps during calls while the screen is off, for minutes at a time, and nothing would
++ * read the level then. A wake lock keeps it running as long as the call is on Wi-Fi.
 + */
 +@RequiresApi(Build.VERSION_CODES.S)
 +class CallRssiPoller {
@@ -76,6 +87,8 @@ index 0000000000..84e78f3f0e
 +    private static final long INTERVAL_ON_WIFI_MS = 1_000;
 +    /** The call is not on Wi-Fi, so the level only decides when it can come back. */
 +    private static final long INTERVAL_ON_CELLULAR_MS = 3_000;
++    /** Outlasts a few readings, so a short gap in the registration does not let the CPU sleep. */
++    private static final long WAKE_LOCK_MS = 10_000;
 +
 +    private final Context mContext;
 +    private final Handler mHandler;
@@ -83,6 +96,7 @@ index 0000000000..84e78f3f0e
 +    private final WifiNative mWifiNative;
 +    private final String mInterfaceName;
 +    private final WifiCarrierInfoManager mWifiCarrierInfoManager;
++    private final PowerManager.WakeLock mWakeLock;
 +    private final Runnable mReportLevel;
 +    private final Runnable mPoll = this::poll;
 +    private final AudioManager.OnModeChangedListener mAudioModeListener = this::onAudioModeChanged;
@@ -106,6 +120,9 @@ index 0000000000..84e78f3f0e
 +        mWifiNative = wifiNative;
 +        mInterfaceName = interfaceName;
 +        mWifiCarrierInfoManager = wifiCarrierInfoManager;
++        mWakeLock = context.getSystemService(PowerManager.class)
++                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TAG);
++        mWakeLock.setReferenceCounted(false);
 +        mReportLevel = reportLevel;
 +    }
 +
@@ -151,12 +168,14 @@ index 0000000000..84e78f3f0e
 +            poll();
 +        } else {
 +            mHandler.removeCallbacks(mPoll);
++            mWakeLock.release();
 +        }
 +    }
 +
 +    private void poll() {
-+        mHandler.postDelayed(mPoll, mWifiCarrierInfoManager.isWifiCallingAvailable()
-+                ? INTERVAL_ON_WIFI_MS : INTERVAL_ON_CELLULAR_MS);
++        final boolean onWifi = mWifiCarrierInfoManager.isWifiCallingAvailable();
++        if (onWifi) mWakeLock.acquire(WAKE_LOCK_MS);
++        mHandler.postDelayed(mPoll, onWifi ? INTERVAL_ON_WIFI_MS : INTERVAL_ON_CELLULAR_MS);
 +        final WifiSignalPollResults results = mWifiNative.signalPoll(mInterfaceName);
 +        if (results == null) return;
 +        final int rssi = RssiUtil.calculateAdjustedRssi(results.getRssi());
