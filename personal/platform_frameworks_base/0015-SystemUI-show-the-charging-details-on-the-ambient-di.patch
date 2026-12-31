@@ -1,0 +1,181 @@
+From e839e467ccfb4be8caf42bf63ac479aec1891810 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:23:49 +0100
+Subject: [PATCH] SystemUI: show the charging details on the ambient display
+ too
+
+The live charging details stopped at the lock screen. On the black ambient
+display, that is while the screen fades out, during a pulse and on the
+always-on display, the stock charging text came back.
+
+Show the same details there:
+
+- while the screen fades out, the last values stay in place instead of
+  turning into the stock text
+- a pulse refreshes them like the lock screen does
+- the always-on display gets new values only with the time and battery
+  updates that wake it up anyway, so nothing extra runs there
+
+The values are dropped once the screen is off and read again as soon as
+it starts turning on, so old ones do not show and the lock screen no
+longer starts with the stock text.
+
+persist.sys.phh.keyguard_charging_details=false turns this off as well.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ .../KeyguardIndicationController.java         | 68 ++++++++++++++++---
+ 1 file changed, 57 insertions(+), 11 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
+index 271582dc9093..a5b27d25ca7a 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
+@@ -51,6 +51,8 @@ import static com.android.systemui.keyguard.KeyguardIndicationRotateTextViewCont
+ import static com.android.systemui.keyguard.KeyguardIndicationRotateTextViewController.INDICATION_TYPE_USER_LOCKED;
+ import static com.android.systemui.keyguard.KeyguardIndicationRotateTextViewController.INDICATION_TYPE_WATCH_DISCONNECTED;
+ import static com.android.systemui.keyguard.ScreenLifecycle.SCREEN_ON;
++import static com.android.systemui.keyguard.ScreenLifecycle.SCREEN_TURNING_OFF;
++import static com.android.systemui.keyguard.ScreenLifecycle.SCREEN_TURNING_ON;
+ import static com.android.systemui.log.core.LogLevel.ERROR;
+ import static com.android.systemui.plugins.FalsingManager.LOW_PENALTY;
+ import static com.android.systemui.util.kotlin.JavaAdapterKt.collectFlow;
+@@ -300,6 +302,20 @@ public class KeyguardIndicationController {
+             (AuthenticationFlags flags) -> mAuthenticationFlags = flags;
+ 
+     private final ScreenLifecycle.Observer mScreenObserver = new ScreenLifecycle.Observer() {
++        @Override
++        public void onScreenTurningOn() {
++            scheduleChargingDetails(0);
++        }
++
++        @Override
++        public void onScreenTurnedOff() {
++            // Old values must not show when the screen turns on again
++            if (mChargingDetails != null) {
++                mChargingDetails = null;
++                updateDeviceEntryIndication(false);
++            }
++        }
++
+         @Override
+         public void onScreenTurnedOn() {
+             mHandler.removeMessages(MSG_RESET_ERROR_MESSAGE_ON_SCREEN_ON);
+@@ -1250,9 +1266,14 @@ public class KeyguardIndicationController {
+                     builder.setForceAccessibilityLiveRegionAssertive();
+                 }
+ 
++                // The live charging details stay in place when the lock screen turns into the
++                // ambient display, and change without a fade while they refresh
++                final boolean animateText = newIndication != mChargingDetails
++                        || (!TextUtils.isEmpty(mTopIndicationView.getText())
++                                && !mStatusBarStateController.isPulsing());
+                 mTopIndicationView.switchIndication(newIndication,
+                         builder.build(),
+-                        true, () -> mWakeLock.setAcquired(false));
++                        animateText, () -> mWakeLock.setAcquired(false));
+             }
+             return;
+         }
+@@ -1285,7 +1306,7 @@ public class KeyguardIndicationController {
+         if (mPowerCharged) {
+             return mContext.getResources().getString(R.string.keyguard_charged);
+         }
+-        if (mChargingDetails != null && !mDozing) {
++        if (mChargingDetails != null) {
+             return mChargingDetails;
+         }
+ 
+@@ -1339,12 +1360,21 @@ public class KeyguardIndicationController {
+     }
+ 
+     private boolean wantChargingDetails() {
++        final int screenState = mScreenLifecycle.getScreenState();
+         return mPowerPluggedIn && !mPowerCharged && !mBatteryDefender && !mIncompatibleCharger
+-                && mVisible && !mDozing && mKeyguardStateController.isShowing()
+-                && mScreenLifecycle.getScreenState() == SCREEN_ON
++                && mVisible && (mDozing || mKeyguardStateController.isShowing())
++                && (screenState == SCREEN_ON || screenState == SCREEN_TURNING_ON)
+                 && SystemProperties.getBoolean(PROP_CHARGING_DETAILS, true);
+     }
+ 
++    /**
++     * Whether the details refresh on their own. The always-on display only gets new values
++     * together with the time and battery updates that wake it up anyway.
++     */
++    private boolean areChargingDetailsLive() {
++        return !mDozing || mStatusBarStateController.isPulsing();
++    }
++
+     private void scheduleChargingDetails(long delayMs) {
+         if (mChargingDetailsScheduled || !wantChargingDetails()) {
+             return;
+@@ -1365,7 +1395,10 @@ public class KeyguardIndicationController {
+     private void onChargingDetails(String details) {
+         mChargingDetailsScheduled = false;
+         if (!wantChargingDetails()) {
+-            if (mChargingDetails != null) {
++            // The last values stay until the screen is off, so that the text does not change
++            // while the screen fades out
++            if (mChargingDetails != null
++                    && mScreenLifecycle.getScreenState() != SCREEN_TURNING_OFF) {
+                 mChargingDetails = null;
+                 updateDeviceEntryIndication(false);
+             }
+@@ -1373,13 +1406,19 @@ public class KeyguardIndicationController {
+         }
+         if (!TextUtils.equals(details, mChargingDetails)) {
+             mChargingDetails = details;
+-            mRotateTextViewController.updateIndicationText(INDICATION_TYPE_BATTERY,
+-                    new KeyguardIndication.Builder()
+-                            .setMessage(computePowerIndication())
+-                            .setTextColor(getInitialTextColorState())
+-                            .build());
++            if (mDozing) {
++                updateDeviceEntryIndication(false);
++            } else {
++                mRotateTextViewController.updateIndicationText(INDICATION_TYPE_BATTERY,
++                        new KeyguardIndication.Builder()
++                                .setMessage(computePowerIndication())
++                                .setTextColor(getInitialTextColorState())
++                                .build());
++            }
++        }
++        if (areChargingDetailsLive()) {
++            scheduleChargingDetails(CHARGING_DETAILS_REFRESH_MS);
+         }
+-        scheduleChargingDetails(CHARGING_DETAILS_REFRESH_MS);
+     }
+ 
+     /** Runs on the background executor: binder calls and a sysfs read. */
+@@ -1571,6 +1610,7 @@ public class KeyguardIndicationController {
+         public void onTimeChanged() {
+             if (mVisible) {
+                 updateDeviceEntryIndication(false /* animate */);
++                scheduleChargingDetails(0);
+             }
+         }
+ 
+@@ -1616,6 +1656,7 @@ public class KeyguardIndicationController {
+             mKeyguardLogger.logRefreshBatteryInfo(isChargingOrFull, mPowerPluggedIn, mBatteryLevel,
+                     mBatteryDefender);
+             updateDeviceEntryIndication(!wasPluggedIn && mPowerPluggedInWired);
++            scheduleChargingDetails(0);
+         }
+ 
+         @Override
+@@ -2000,6 +2041,11 @@ public class KeyguardIndicationController {
+                     updateDeviceEntryIndication(false);
+                 }
+ 
++                @Override
++                public void onPulsingChanged(boolean pulsing) {
++                    scheduleChargingDetails(0);
++                }
++
+                 @Override
+                 public void onDreamingChanged(boolean dreaming) {
+                     if (mDreaming == dreaming) {
+-- 
+2.47.3
+
