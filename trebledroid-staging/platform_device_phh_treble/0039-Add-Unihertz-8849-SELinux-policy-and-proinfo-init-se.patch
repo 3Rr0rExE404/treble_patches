@@ -1,8 +1,7 @@
-From 71984aec519365ecf07d1e84f6847b5c0d84b367 Mon Sep 17 00:00:00 2001
+From 672a8b37505a81f17189c9e9e7d45005e4c6cf75 Mon Sep 17 00:00:00 2001
 From: "Christopher A. Williamson" <contact@chrisaw.io>
 Date: Tue, 24 Mar 2026 12:44:06 +0000
-Subject: [PATCH 32/57] Add Unihertz 8849 SELinux policy and proinfo init
- service
+Subject: [PATCH] Add Unihertz 8849 SELinux policy and proinfo init service
 
 - SELinux: label FPGA SPI and NDS03 sysfs nodes, allow system_app
   read/write access for projector controls and laser rangefinder
@@ -60,18 +59,18 @@ index 0000000..364ae14
 +    setprop sys.phh.8849.other_cal "$other"
 +fi
 diff --git a/base.mk b/base.mk
-index 917e7fb..afa08c2 100644
+index 109b2c8..9de8079 100644
 --- a/base.mk
 +++ b/base.mk
-@@ -154,7 +154,9 @@ PRODUCT_PACKAGES += \
- PRODUCT_COPY_FILES += \
+@@ -153,7 +153,9 @@ PRODUCT_COPY_FILES += \
      device/phh/treble/files/adbd.rc:system/etc/init/adbd.rc \
      device/phh/treble/00-fix-metadata.rc:system/etc/init/00-fix-metadata.rc \
--    device/phh/treble/00-fix-metadata.sh:system/etc/00-fix-metadata.sh
-+    device/phh/treble/00-fix-metadata.sh:system/etc/00-fix-metadata.sh \
+     device/phh/treble/00-fix-metadata.sh:system/etc/00-fix-metadata.sh \
+-    device/phh/treble/ion.rc:system/etc/init/ion.rc
++    device/phh/treble/ion.rc:system/etc/init/ion.rc \
 +    device/phh/treble/8849-proinfo.rc:system/etc/init/8849-proinfo.rc \
 +    device/phh/treble/8849-proinfo.sh:system/etc/8849-proinfo.sh
-
+ 
  # MTK incoming SMS fix
  PRODUCT_PACKAGES += \
 diff --git a/sepolicy/genfs_contexts b/sepolicy/genfs_contexts
@@ -88,7 +87,7 @@ index 4bed5f1..1f5e90e 100644
 --- a/sepolicy/treble_app.te
 +++ b/sepolicy/treble_app.te
 @@ -39,3 +39,14 @@ binder_call(system_app, hal_gesturewake_default);
-
+ 
  type hal_aidl_agolddaemon_default, domain;
  binder_call(system_app, hal_aidl_agolddaemon_default);
 +binder_call(hal_aidl_agolddaemon_default, system_app);
@@ -103,5 +102,5 @@ index 4bed5f1..1f5e90e 100644
 +allow system_app sysfs_nds03:dir r_dir_perms;
 +allow system_app sysfs_nds03:file r_file_perms;
 -- 
-2.56.0
+2.47.3
 

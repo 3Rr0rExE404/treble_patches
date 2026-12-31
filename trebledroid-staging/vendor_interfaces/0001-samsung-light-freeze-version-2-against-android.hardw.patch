@@ -1,4 +1,4 @@
-From b3f19c1fca9c762318ea791d0e7311f7bd3a47aa Mon Sep 17 00:00:00 2001
+From e0b7900282a33656a88730fdb4acb25db783c726 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sun, 6 Dec 2026 03:49:54 +0100
 Subject: [PATCH] samsung: light: freeze version 2 against
@@ -20,31 +20,27 @@ with system/tools/aidl/build/hash_gen.sh) and HwLightState has the same
 fields in light V1 and V3, so a V2 client talks to the V1 vendor HAL
 exactly like before.
 
+[24.0: TrebleDroid solved the same problem on 2026-12-22 (bd9675c) by letting
+version 1 import light-V3. Version 2 stays, because services.core links it.]
+
 Assisted-by: LLM - Claude Opus 5.5
 ---
- aidl/vendor/samsung/hardware/light/Android.bp |  6 ++++-
+ aidl/vendor/samsung/hardware/light/Android.bp |  4 +++
  .../vendor.samsung.hardware.light/2/.hash     |  1 +
  .../samsung/hardware/light/ISehLights.aidl    | 24 ++++++++++++++++++
  .../samsung/hardware/light/SehHwLight.aidl    | 25 +++++++++++++++++++
- 4 files changed, 55 insertions(+), 1 deletion(-)
+ 4 files changed, 54 insertions(+)
  create mode 100644 aidl/vendor/samsung/hardware/light/aidl_api/vendor.samsung.hardware.light/2/.hash
  create mode 100644 aidl/vendor/samsung/hardware/light/aidl_api/vendor.samsung.hardware.light/2/vendor/samsung/hardware/light/ISehLights.aidl
  create mode 100644 aidl/vendor/samsung/hardware/light/aidl_api/vendor.samsung.hardware.light/2/vendor/samsung/hardware/light/SehHwLight.aidl
 
 diff --git a/aidl/vendor/samsung/hardware/light/Android.bp b/aidl/vendor/samsung/hardware/light/Android.bp
-index 785ac69..77e7d3d 100644
+index 9329ea7..a99ed25 100644
 --- a/aidl/vendor/samsung/hardware/light/Android.bp
 +++ b/aidl/vendor/samsung/hardware/light/Android.bp
-@@ -17,12 +17,16 @@ aidl_interface {
-         },
-     },
-     owner: "phh",
--    imports: ["android.hardware.light-V1"],
-+    imports: ["android.hardware.light-V3"],
-     versions_with_info: [
-         {
+@@ -23,6 +23,10 @@ aidl_interface {
              version: "1",
-             imports: ["android.hardware.light-V1"],
+             imports: ["android.hardware.light-V3"],
          },
 +        {
 +            version: "2",

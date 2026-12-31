@@ -1,0 +1,33 @@
+From fc4e9077a4291475c7986eebc7c81d2e9fa44799 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:40:24 +0100
+Subject: [PATCH] audio: link libaudiofoundation again
+
+TrebleDroid switched the system audio HALs to libaudiofoundation_system
+(7d0847c, 2026-12-22). frameworks/av of LineageOS 24.0 does not have that
+module, so the build would stop at a missing dependency. The regular library
+is what these HALs linked before and what earlier builds used.
+
+Not built.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ audio/hal/Android.bp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/audio/hal/Android.bp b/audio/hal/Android.bp
+index 19cf212..75a3bac 100644
+--- a/audio/hal/Android.bp
++++ b/audio/hal/Android.bp
+@@ -25,7 +25,7 @@ cc_defaults {
+         "android.hardware.audio.common-util",
+     ],
+     static_libs: [
+-        "libaudiofoundation_system",
++        "libaudiofoundation",
+     ],
+     header_libs: [
+         "android.hardware.audio.common.util@all-versions",
+-- 
+2.47.3
+

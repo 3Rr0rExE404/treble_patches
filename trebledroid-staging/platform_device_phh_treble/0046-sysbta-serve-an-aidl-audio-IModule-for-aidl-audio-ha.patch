@@ -1,4 +1,4 @@
-From 0cb20e435d495f629503c0df27a424279ceb9005 Mon Sep 17 00:00:00 2001
+From 514cb495f6f6420f15bc49485fa8a23172d25fcd Mon Sep 17 00:00:00 2001
 From: Langsdorff <131063968+clangsdorff@users.noreply.github.com>
 Date: Sun, 18 Oct 2026 11:51:10 +0300
 Subject: [PATCH] sysbta: serve an aidl audio IModule for aidl audio hals
@@ -27,7 +27,7 @@ when persist.bluetooth.system_audio_hal.enabled is set.
  create mode 100644 bluetooth/audio/hal/ModuleSysbta.cpp
 
 diff --git a/bluetooth/audio/hal/Android.bp b/bluetooth/audio/hal/Android.bp
-index c51d481..16c5eef 100644
+index 58f3984..ad4aeb0 100644
 --- a/bluetooth/audio/hal/Android.bp
 +++ b/bluetooth/audio/hal/Android.bp
 @@ -16,15 +16,27 @@ cc_binary {
@@ -65,7 +65,7 @@ index c51d481..16c5eef 100644
 +        "libmedia_helper",
 +        "libstagefright_foundation",
          "libutils",
-         "libbluetooth_audio_session_aidl_system",
+         "libbluetooth_audio_session_aidl_system_td",
 +        "android.hardware.common-V2-ndk",
 +        "android.hardware.common.fmq-V1-ndk",
 +    ],

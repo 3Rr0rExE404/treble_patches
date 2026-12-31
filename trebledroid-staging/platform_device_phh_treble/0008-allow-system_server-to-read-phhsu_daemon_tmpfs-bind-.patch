@@ -1,8 +1,7 @@
-From db8c2f18ddcc98f0062b0e528cc4e9382d6c458a Mon Sep 17 00:00:00 2001
+From 7dc2f485548cae4b2f94d5b51b91e0c2dd73b472 Mon Sep 17 00:00:00 2001
 From: "Christopher A. Williamson" <contact@chrisaw.io>
 Date: Sat, 28 Mar 2026 19:23:05 +0000
-Subject: [PATCH 8/57] allow system_server to read phhsu_daemon_tmpfs bind
- mounts
+Subject: [PATCH] allow system_server to read phhsu_daemon_tmpfs bind mounts
 
 rw-system.sh bind-mounts empty files from /mnt/phh/empty over feature
 XMLs like android.hardware.fingerprint.xml to hide hardware features
@@ -19,17 +18,17 @@ remain advertised on devices that lack the hardware.
  1 file changed, 1 insertion(+)
 
 diff --git a/sepolicy/su.te b/sepolicy/su.te
-index 03208fc..ae430a6 100644
+index dca4b32..b5d4aed 100644
 --- a/sepolicy/su.te
 +++ b/sepolicy/su.te
-@@ -34,6 +34,7 @@ allow phhsu_daemon { system_api_service app_api_service system_server_service }:
- allow system_server phhsu_daemon:fifo_file { read write getattr };
+@@ -35,6 +35,7 @@ allow system_server phhsu_daemon:fifo_file { read write getattr };
  allow system_server phhsu_daemon:fd use;
  allow system_server phhsu_daemon:binder { call transfer };
+ allow system_server devpts:chr_file { read write };
 +allow system_server phhsu_daemon_tmpfs:file { getattr read open };
- allow system_server shell_devpts:chr_file { read write };
-
+ 
  # Add su to various domains
+ net_domain(phhsu_daemon)
 -- 
-2.56.0
+2.47.3
 

@@ -10,6 +10,9 @@ a system side static library of that code linked against the system
 Bluetooth audio session, for device/phh/treble's sysbta.
 
 [24.0: description written for this tree (2026-12-20 cleanup).]
+
+[24.0: links libbluetooth_audio_session_aidl_system_td, the name TrebleDroid
+gave the library of device/phh/treble on 2026-12-22 (29966fd).]
 ---
  audio/aidl/default/Android.bp | 107 ++++++++++++++++++++++++++++++++++
  1 file changed, 107 insertions(+)
@@ -96,7 +99,7 @@ index f46c2ee30d..4f82c10f04 100644
 +        "libaudioutils",
 +        "libbase",
 +        "libbinder_ndk",
-+        "libbluetooth_audio_session_aidl_system",
++        "libbluetooth_audio_session_aidl_system_td",
 +        "libcutils",
 +        "libfmq",
 +        "liblog",

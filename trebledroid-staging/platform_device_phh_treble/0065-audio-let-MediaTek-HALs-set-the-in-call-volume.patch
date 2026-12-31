@@ -1,4 +1,4 @@
-From 3c28fa983507971cf6b49d921697cbc30377e948 Mon Sep 17 00:00:00 2001
+From 93f199f0e205704fe72cbb1bda9635a4de01975e Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 00:55:23 +0100
 Subject: [PATCH] audio: let MediaTek HALs set the in-call volume
@@ -30,7 +30,7 @@ Assisted-by: LLM - Claude Opus 5.5
  create mode 100644 sepolicy/audio_parameter_parser.te
 
 diff --git a/base.mk b/base.mk
-index 1405944..ff59c61 100644
+index 0b0a48a..de005e8 100644
 --- a/base.mk
 +++ b/base.mk
 @@ -17,6 +17,10 @@ PRODUCT_COPY_FILES += \
@@ -102,7 +102,7 @@ index 0000000..9f3d7da
 +binder_call(audioserver, audio_vendor_parameter_parser)
 +allow audioserver audio_vendor_parameter_parser_service:service_manager find;
 diff --git a/sepolicy/file_contexts b/sepolicy/file_contexts
-index bd5b48d..851924b 100644
+index 7326cb3..98f6259 100644
 --- a/sepolicy/file_contexts
 +++ b/sepolicy/file_contexts
 @@ -16,6 +16,8 @@
@@ -112,8 +112,8 @@ index bd5b48d..851924b 100644
 +/(system_ext|system/system_ext)/bin/hw/android\.hardware\.audio\.parameter_parser\.example_service u:object_r:audio_vendor_parameter_parser_exec:s0
 +
  /efs u:object_r:efs_file:s0
+ /persist(/.*)?          u:object_r:persist_file:s0
  
- /dev/smcinvoke u:object_r:smcinvoke_device:s0
 diff --git a/sepolicy/service_contexts b/sepolicy/service_contexts
 index 2d87aa6..9a41570 100644
 --- a/sepolicy/service_contexts
@@ -126,7 +126,7 @@ index 2d87aa6..9a41570 100644
 +# Audio parameter parser for MediaTek AIDL audio HALs
 +android.media.audio.IHalAdapterVendorExtension/default u:object_r:audio_vendor_parameter_parser_service:s0
 diff --git a/vndk.rc b/vndk.rc
-index e7dedad..cc165ef 100644
+index 27e78b9..3d82e7f 100644
 --- a/vndk.rc
 +++ b/vndk.rc
 @@ -125,6 +125,11 @@ on property:persist.sys.phh.ims.floss=true
