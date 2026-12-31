@@ -1,0 +1,111 @@
+From 4f1786c365c886f7e7e36420678ada9a15b41ef7 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 17:27:31 +0100
+Subject: [PATCH] treble_app: choose the area of the status bar brightness
+ control
+
+Misc > User interface gets "Status bar brightness area"
+(persist.sys.phh.status_bar_brightness_area): how far down the finger may
+go after it touched the status bar and still set the brightness when it
+slides sideways, even if the shade has started opening. The values are
+percent of the longer side of the screen, 10% by default. "Only along the
+status bar" is the behaviour before this setting.
+
+SystemUI reads it at every touch, so a change applies at once.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ app/src/main/java/me/phh/treble/app/Misc.kt   |  5 +++++
+ .../java/me/phh/treble/app/MiscSettings.kt    |  1 +
+ app/src/main/res/values/pref_misc.xml         | 22 +++++++++++++++++++
+ app/src/main/res/xml/pref_misc.xml            |  8 +++++++
+ 4 files changed, 36 insertions(+)
+
+diff --git a/app/src/main/java/me/phh/treble/app/Misc.kt b/app/src/main/java/me/phh/treble/app/Misc.kt
+index a07d905..cb22eff 100644
+--- a/app/src/main/java/me/phh/treble/app/Misc.kt
++++ b/app/src/main/java/me/phh/treble/app/Misc.kt
+@@ -477,6 +477,10 @@ object Misc: EntryStartup {
+                 val value = sp.getBoolean(key, true)
+                 SystemProperties.set("persist.sys.phh.status_bar_brightness_control", if (value) "true" else "false")
+             }
++            MiscSettings.statusBarBrightnessArea -> {
++                // SystemUI reads it at every touch, so it applies at once
++                SystemProperties.set("persist.sys.phh.status_bar_brightness_area", sp.getString(key, "10"))
++            }
+             MiscSettings.statusBarLongPressExpand -> {
+                 // SystemUI reads it at every status bar long press, so it applies at once
+                 val value = sp.getBoolean(key, false)
+@@ -506,6 +510,7 @@ object Misc: EntryStartup {
+         sp.edit().putBoolean(MiscSettings.mtkCallVolume, SystemProperties.getBoolean("persist.sys.phh.mtk_call_volume", true)).apply()
+         sp.edit().putBoolean(MiscSettings.keyguardChargingPin, SystemProperties.getBoolean("persist.sys.phh.keyguard_charging_pin", true)).apply()
+         sp.edit().putBoolean(MiscSettings.statusBarBrightnessControl, SystemProperties.getBoolean("persist.sys.phh.status_bar_brightness_control", true)).apply()
++        sp.edit().putString(MiscSettings.statusBarBrightnessArea, SystemProperties.get("persist.sys.phh.status_bar_brightness_area", "10")).apply()
+         sp.edit().putBoolean(MiscSettings.statusBarLongPressExpand, SystemProperties.getBoolean("persist.sys.phh.status_bar_long_press_expand", false)).apply()
+         sp.edit().putBoolean(MiscSettings.trustPhhKey, SystemProperties.getBoolean("persist.sys.phh.trust_phh_key", true)).apply()
+         sp.edit().putBoolean(MiscSettings.trustLangsdorffKey, SystemProperties.getBoolean("persist.sys.phh.trust_langsdorff_key", true)).apply()
+diff --git a/app/src/main/java/me/phh/treble/app/MiscSettings.kt b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
+index 9b9ccec..5b7cd37 100644
+--- a/app/src/main/java/me/phh/treble/app/MiscSettings.kt
++++ b/app/src/main/java/me/phh/treble/app/MiscSettings.kt
+@@ -69,6 +69,7 @@ object MiscSettings : Settings {
+     val keyguardChargingDetails = "key_misc_keyguard_charging_details"
+     val keyguardChargingPin = "key_misc_keyguard_charging_pin"
+     val statusBarBrightnessControl = "key_misc_status_bar_brightness_control"
++    val statusBarBrightnessArea = "key_misc_status_bar_brightness_area"
+     val statusBarLongPressExpand = "key_misc_status_bar_long_press_expand"
+     val mtkCallVolume = "key_misc_mtk_call_volume"
+     val grapheneosConnectivityCheck = "key_misc_grapheneos_connectivity_check"
+diff --git a/app/src/main/res/values/pref_misc.xml b/app/src/main/res/values/pref_misc.xml
+index ae3ae4f..ab8652a 100644
+--- a/app/src/main/res/values/pref_misc.xml
++++ b/app/src/main/res/values/pref_misc.xml
+@@ -82,4 +82,26 @@
+       <item>"24"</item>
+       <item>"32"</item>
+     </array>
++    <array name="pref_misc_status_bar_brightness_area">
++      <item>"Only along the status bar"</item>
++      <item>"Top 5% of the screen"</item>
++      <item>"Top 8% of the screen"</item>
++      <item>"Top 10% of the screen (default)"</item>
++      <item>"Top 15% of the screen"</item>
++      <item>"Top 20% of the screen"</item>
++      <item>"Top 25% of the screen"</item>
++      <item>"Top 30% of the screen"</item>
++      <item>"Top 40% of the screen"</item>
++    </array>
++    <array name="pref_misc_status_bar_brightness_area_values">
++      <item>"0"</item>
++      <item>"5"</item>
++      <item>"8"</item>
++      <item>"10"</item>
++      <item>"15"</item>
++      <item>"20"</item>
++      <item>"25"</item>
++      <item>"30"</item>
++      <item>"40"</item>
++    </array>
+ </resources>
+diff --git a/app/src/main/res/xml/pref_misc.xml b/app/src/main/res/xml/pref_misc.xml
+index 04bffcb..507100b 100644
+--- a/app/src/main/res/xml/pref_misc.xml
++++ b/app/src/main/res/xml/pref_misc.xml
+@@ -125,6 +125,14 @@
+             android:key="key_misc_status_bar_brightness_control"
+             android:title="Status bar brightness control"
+             android:summary="Slide a finger sideways along the status bar to set the brightness, also on the lock screen. The left edge is the minimum, the right edge the maximum" />
++        <ListPreference
++            android:defaultValue="10"
++            android:dependency="key_misc_status_bar_brightness_control"
++            android:entries="@array/pref_misc_status_bar_brightness_area"
++            android:entryValues="@array/pref_misc_status_bar_brightness_area_values"
++            android:key="key_misc_status_bar_brightness_area"
++            android:title="Status bar brightness area"
++            android:summary="How far down the finger may go after it touched the status bar and still set the brightness when it slides sideways, even if the shade has started opening. Now: %s" />
+         <SwitchPreference
+             android:defaultValue="false"
+             android:key="key_misc_status_bar_long_press_expand"
+-- 
+2.47.3
+
