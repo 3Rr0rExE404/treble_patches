@@ -1,0 +1,110 @@
+From 41564e2f5b62327d8bb31f94184a8b57a7d60432 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 01:11:32 +0100
+Subject: [PATCH] WifiScoreReport: do not lose a usability change when the
+ score stays the same
+
+A Wi-Fi network that got bad for a few seconds can stay "exiting" for good.
+The ML scorer finds a network usable again only 5 seconds after its score has
+passed the threshold. The score is often at its maximum of 100 by then and does
+not change any more, and reportNetworkScoreToConnectivityServiceIfNecessary()
+returns early when the score is the same. ConnectivityService never learns that
+the network is good again: it keeps the data on cellular and disconnects Wi-Fi
+when nobody has asked for it for 30 seconds.
+
+On a POCO X7 Pro the level fell to -86 dBm for a moment during a call and came
+back to -55 dBm 20 seconds later. The score was 100 from then on, but Wi-Fi was
+never the default network again and got disconnected at -41 dBm right after the
+call, when the last request for it went away.
+
+Send the network score when only the usability has changed, too.
+
+A simulation with the real methods and the scores from that log ends the same
+way: the network stays exiting without this change, and is usable 6 seconds
+after the score has passed the threshold with it.
+
+Checked with javac against the real sources. The unit test was not run.
+Not built.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ .../android/server/wifi/WifiScoreReport.java  |  5 ++-
+ .../server/wifi/WifiScoreReportTest.java      | 37 +++++++++++++++++++
+ 2 files changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/service/java/com/android/server/wifi/WifiScoreReport.java b/service/java/com/android/server/wifi/WifiScoreReport.java
+index 4fb1f6e335..4fe915ca27 100644
+--- a/service/java/com/android/server/wifi/WifiScoreReport.java
++++ b/service/java/com/android/server/wifi/WifiScoreReport.java
+@@ -415,9 +415,12 @@ public class WifiScoreReport {
+      */
+     private void reportNetworkScoreToConnectivityServiceIfNecessary(int adjustedScore,
+             boolean isUsable) {
++        final boolean isUsabilityChanged = isUsable != mWifiInfo.isUsable();
+         mWifiInfo.setUsable(isUsable);
+         if (adjustedScore == mWifiInfo.getScore()) {
+-            return;
++            // The ML scorer finds the network usable again only some time after the score got
++            // better. The score can be at its maximum by then and not change any more.
++            if (!isUsabilityChanged) return;
+         } else {
+             if (mVerboseLoggingEnabled) {
+                 Log.d(TAG, "report new wifi score " + adjustedScore);
+diff --git a/service/tests/wifitests/src/com/android/server/wifi/WifiScoreReportTest.java b/service/tests/wifitests/src/com/android/server/wifi/WifiScoreReportTest.java
+index 09820be258..61b1267da1 100644
+--- a/service/tests/wifitests/src/com/android/server/wifi/WifiScoreReportTest.java
++++ b/service/tests/wifitests/src/com/android/server/wifi/WifiScoreReportTest.java
+@@ -41,6 +41,7 @@ import static org.mockito.Mockito.anyInt;
+ import static org.mockito.Mockito.anyLong;
+ import static org.mockito.Mockito.argThat;
+ import static org.mockito.Mockito.atMost;
++import static org.mockito.Mockito.clearInvocations;
+ import static org.mockito.Mockito.doAnswer;
+ import static org.mockito.Mockito.doThrow;
+ import static org.mockito.Mockito.never;
+@@ -459,6 +460,42 @@ public class WifiScoreReportTest extends WifiBaseTest {
+         assertEquals(SCORER_TYPE_ML, mWifiScoreReportWithMockHelper.getLastInternalScorerType());
+     }
+ 
++    /**
++     * The ML scorer finds the network usable again later than its score gets better, so the
++     * change has to be sent even though the score stays the same.
++     */
++    @Test
++    public void calculateAndReportScore_mlUsabilityChangesWithoutScoreChange() {
++        assumeTrue(mIsPrimary);
++        mWifiInfo.setRssi(-77);
++        when(mWifiGlobals.getInternalScorerType()).thenReturn(SCORER_TYPE_ML);
++        when(mMockMlConnectedScorer.generateScoreResult(any(), any(), anyLong(), anyBoolean()))
++                .thenReturn(mlScoreResult(45, false))
++                .thenReturn(mlScoreResult(100, false))
++                .thenReturn(mlScoreResult(100, true))
++                .thenReturn(mlScoreResult(100, true));
++        clearInvocations(mMockNetworkAgent);
++
++        for (int i = 0; i < 4; i++) {
++            mWifiScoreReportWithMockHelper.calculateAndReportScore(mMockWifiUsabilityStatsEntry);
++        }
++
++        ArgumentCaptor<NetworkScore> scoreCaptor = ArgumentCaptor.forClass(NetworkScore.class);
++        verify(mMockNetworkAgent, times(3)).sendNetworkScore(scoreCaptor.capture());
++        assertTrue(scoreCaptor.getAllValues().get(0).isExiting());
++        assertTrue(scoreCaptor.getAllValues().get(1).isExiting());
++        assertFalse(scoreCaptor.getAllValues().get(2).isExiting());
++        assertTrue(mWifiInfo.isUsable());
++    }
++
++    private static ConnectedScoreResult mlScoreResult(int score, boolean isUsable) {
++        return ConnectedScoreResult.builder()
++                .setScore(score)
++                .setAdjustedScore(score)
++                .setIsWifiUsable(isUsable)
++                .build();
++    }
++
+     @Test
+     public void calculateAndReportScore_mlInternalScorerAndPrimaryUnmatchedPollingInterval() {
+         assumeTrue(mIsPrimary);
+-- 
+2.47.3
+
