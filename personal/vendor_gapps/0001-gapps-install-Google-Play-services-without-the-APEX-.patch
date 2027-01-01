@@ -1,0 +1,93 @@
+From f2361106a965ab6410a8847fc3a781ef974d25c4 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 02:36:21 +0100
+Subject: [PATCH] gapps: install Google Play services without the APEX where it
+ cannot mount
+
+MindTheGapps ships Google Play services as a prebuilt APEX,
+com.google.android.gmssystem.prodvic, and its payload is erofs. Kernels
+without erofs, mostly 4.x ones, cannot mount it. Android starts, but
+without com.google.android.gms, and the setup wizard waits for it forever.
+
+Add PrebuiltGmsCore, which unpacks the same APEX at build time and installs
+its app, permission list and user type list on the product partition, and
+overrides the APEX. Products choose it with PRODUCT_PACKAGES, for the rest
+nothing changes. Play keeps updating the app as before: it installs the
+updates as a normal app in both cases.
+
+The commands were run on the present APEX and give the original app, which
+passes the checks of the build system for prebuilt privileged apps. The
+permission list covers all privileged permissions the app asks for. Soong
+accepts the modules in its own test framework. Not built.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ arm64/gmscore/Android.bp | 56 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 56 insertions(+)
+ create mode 100644 arm64/gmscore/Android.bp
+
+diff --git a/arm64/gmscore/Android.bp b/arm64/gmscore/Android.bp
+new file mode 100644
+index 0000000..2f61f8e
+--- /dev/null
++++ b/arm64/gmscore/Android.bp
+@@ -0,0 +1,56 @@
++//
++// SPDX-FileCopyrightText: 3Rr0rExE404
++// SPDX-License-Identifier: Apache-2.0
++//
++
++// Google Play services come as a prebuilt APEX with an erofs payload. Kernels without erofs cannot
++// mount it, so images for them install its contents directly and leave the APEX out.
++genrule {
++    name: "PrebuiltGmsCore-files",
++    srcs: [":com.google.android.gmssystem.prodvic.apex-genrule"],
++    tools: ["fsck.erofs"],
++    out: [
++        "PrebuiltGmsCore.apk",
++        "preinstalled_packages_com.google.android.gmssystem.xml",
++        "privapp_allowlist_com.google.android.gmssystem.xml",
++    ],
++    cmd: "unzip -q $(in) apex_payload.img -d $(genDir)/apex && " +
++        "$(location fsck.erofs) --extract=$(genDir)/payload --no-preserve $(genDir)/apex/apex_payload.img && " +
++        "cp $(genDir)/payload/priv-app/*/*.apk $(location PrebuiltGmsCore.apk) && " +
++        "cp $(genDir)/payload/etc/sysconfig/*.xml $(location preinstalled_packages_com.google.android.gmssystem.xml) && " +
++        "cp $(genDir)/payload/etc/permissions/*.xml $(location privapp_allowlist_com.google.android.gmssystem.xml)",
++}
++
++android_app_import {
++    name: "PrebuiltGmsCore",
++    owner: "gapps",
++    apk: ":PrebuiltGmsCore-files{PrebuiltGmsCore.apk}",
++    overrides: ["com.google.android.gmssystem.prodvic"],
++    required: [
++        "preinstalled_packages_com.google.android.gmssystem.xml",
++        "privapp_allowlist_com.google.android.gmssystem.xml",
++    ],
++    preprocessed: true,
++    presigned: true,
++    dex_preopt: {
++        enabled: false,
++    },
++    privileged: true,
++    product_specific: true,
++}
++
++prebuilt_etc {
++    name: "preinstalled_packages_com.google.android.gmssystem.xml",
++    src: ":PrebuiltGmsCore-files{preinstalled_packages_com.google.android.gmssystem.xml}",
++    relative_install_path: "sysconfig",
++    filename_from_src: true,
++    product_specific: true,
++}
++
++prebuilt_etc {
++    name: "privapp_allowlist_com.google.android.gmssystem.xml",
++    src: ":PrebuiltGmsCore-files{privapp_allowlist_com.google.android.gmssystem.xml}",
++    relative_install_path: "permissions",
++    filename_from_src: true,
++    product_specific: true,
++}
+-- 
+2.47.3
+

@@ -1,0 +1,36 @@
+From 2b7115cb988ecc2a36893b5a6b4396b28fe162cd Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 02:36:21 +0100
+Subject: [PATCH] lineage: install Google Play services without the erofs APEX
+ on bgN4
+
+bgN4 is the image for kernels without erofs, but the prebuilt APEX with
+Google Play services has an erofs payload. Of the 48 APEXes in the
+24.0-2026.12.21 image it is the only one. On such a kernel Play services
+were missing and the setup wizard got stuck (reported on a Xperia 5 II).
+
+Use PrebuiltGmsCore from vendor/gapps, which installs the contents of the
+APEX directly. The image grows by about 70 MB, because erofs had compressed
+the app.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ lineage_arm64_bgN4.mk | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/lineage_arm64_bgN4.mk b/lineage_arm64_bgN4.mk
+index b45068b..6f089cb 100644
+--- a/lineage_arm64_bgN4.mk
++++ b/lineage_arm64_bgN4.mk
+@@ -19,6 +19,8 @@ LINEAGE_BUILD := GSI
+ LINEAGE_EXTRAVERSION := -EXT4
+ # APEX payloads in the same filesystem as the system image
+ PRODUCT_DEFAULT_APEX_PAYLOAD_TYPE := ext4
++# Google Play services only come in an erofs APEX, this installs its contents instead
++PRODUCT_PACKAGES += PrebuiltGmsCore
+ PRODUCT_EXTRA_VNDK_VERSIONS += 28 29
+ $(call inherit-product, device/phh/treble/vndk-compat/vndk-compat.mk)
+ TARGET_PRODUCT_PROP += device/phh/treble/product.prop
+-- 
+2.47.3
+
