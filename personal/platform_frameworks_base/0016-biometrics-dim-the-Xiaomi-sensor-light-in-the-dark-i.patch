@@ -1,0 +1,60 @@
+From 7a8216331efc3ae62b4c588887c923667d19493e Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:13:42 +0100
+Subject: [PATCH] biometrics: dim the Xiaomi sensor light in the dark in apps
+ too
+
+With persist.sys.phh.xiaomi.fod.lowlight the FodEngine of mfp-daemon lights
+the spot under the finger at 200 instead of 1200 nit (POCO X7 Pro) in the
+dark, but only after extCmd(7, 1), the keyguard authentication, which
+HyperOS sends for the lock screen alone. A fingerprint prompt of an app, for
+example the login of a banking app, lit up at full brightness in a dark room.
+
+Send extCmd(7, 1) for every authentication while the option is on. In
+mfp-daemon of the POCO X7 Pro this value is read in one place, the choice of
+the brightness, and its Goodix sensor driver ignores the command. The
+daemon still decides by the light sensor, up to 3 lux. After a rejected
+finger the value goes back to 0 as before, so the next try has the full
+light. Enrollment always uses the full light.
+
+Tested on a POCO X7 Pro with an older build by sending the same command from
+a shell: two fingerprint logins in an app in the dark got the dimmed spot
+and succeeded at the first touch. The code itself was not built.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ .../sensors/fingerprint/XiaomiFodState.java           | 11 +++++++----
+ 1 file changed, 7 insertions(+), 4 deletions(-)
+
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/XiaomiFodState.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/XiaomiFodState.java
+index 0e5ea6676ac9..c0e6cd458687 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/XiaomiFodState.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/XiaomiFodState.java
+@@ -76,9 +76,9 @@ import java.io.InterruptedIOException;
+  *
+  * <p>Properties (set by the Treble app): {@code persist.sys.phh.xiaomi.fod.states=false}
+  * disables all of this (read at boot), {@code persist.sys.phh.xiaomi.fod.lowlight=true} allows
+- * the dimmed local HBM on the lock screen in the dark (the HyperOS "low light" option) and
+- * {@code persist.sys.phh.xiaomi.fod.screen_off_unlock=true} enables the unlock with the screen
+- * off. The last two are read again whenever a fingerprint operation starts.
++ * the dimmed local HBM in the dark (the HyperOS "low light" option, here for apps as well as for
++ * the lock screen) and {@code persist.sys.phh.xiaomi.fod.screen_off_unlock=true} enables the
++ * unlock with the screen off. The last two are read again whenever a fingerprint operation starts.
+  */
+ public final class XiaomiFodState {
+     private static final String TAG = "XiaomiFodState";
+@@ -345,7 +345,10 @@ public final class XiaomiFodState {
+                 break;
+             case OP_AUTH:
+                 send(CMD_STATE, STATE_AUTH);
+-                send(CMD_KEYGUARD, keyguard ? 1 : 0);
++                // The FodEngine uses this one only to allow the dimmed local HBM, and HyperOS only
++                // sends it for the lock screen. Apps get it too: a prompt in the dark blinds just
++                // the same. After a rejected finger it is 0 and the next try gets the full light.
++                send(CMD_KEYGUARD, keyguard || mSent.get(CMD_LOWLIGHT, 0) == 1 ? 1 : 0);
+                 send(CMD_CLIENT, clientId(owner));
+                 break;
+             default:
+-- 
+2.47.3
+

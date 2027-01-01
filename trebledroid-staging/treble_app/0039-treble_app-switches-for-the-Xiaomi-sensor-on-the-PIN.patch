@@ -1,0 +1,98 @@
+From ab074ddeb6beb86e6ffba8a136d99f1873ca5923 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:25:18 +0100
+Subject: [PATCH] treble_app: switches for the Xiaomi sensor on the PIN screen
+ and the shade
+
+The Xiaomi under-display sensor is now off where its icon is hidden
+(personal frameworks/base 0017). Add two switches to Xiaomi features >
+Fingerprint for those who want it there, both off by default:
+- "Sensor on the PIN screen": persist.sys.phh.xiaomi.fod.on_bouncer,
+- "Sensor under open notifications": persist.sys.phh.xiaomi.fod.on_shade.
+SystemUI reads them when the PIN screen or the shade opens.
+
+The dimmed light option now also covers apps (0016), say so.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ app/src/main/java/me/phh/treble/app/Xiaomi.kt      | 12 +++++++++++-
+ .../main/java/me/phh/treble/app/XiaomiSettings.kt  |  2 ++
+ app/src/main/res/xml/pref_xiaomi.xml               | 14 +++++++++++++-
+ 3 files changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/app/src/main/java/me/phh/treble/app/Xiaomi.kt b/app/src/main/java/me/phh/treble/app/Xiaomi.kt
+index 493c733..3a47363 100644
+--- a/app/src/main/java/me/phh/treble/app/Xiaomi.kt
++++ b/app/src/main/java/me/phh/treble/app/Xiaomi.kt
+@@ -20,6 +20,15 @@ object Xiaomi : EntryStartup {
+                 val value = sp.getBoolean(key, false)
+                 Misc.safeSetprop("persist.sys.phh.xiaomi.fod.screen_off_unlock", if (value) "true" else "false")
+             }
++            // Read by SystemUI every time the lock screen changes
++            XiaomiSettings.fodOnBouncer -> {
++                val value = sp.getBoolean(key, false)
++                Misc.safeSetprop("persist.sys.phh.xiaomi.fod.on_bouncer", if (value) "true" else "false")
++            }
++            XiaomiSettings.fodOnShade -> {
++                val value = sp.getBoolean(key, false)
++                Misc.safeSetprop("persist.sys.phh.xiaomi.fod.on_shade", if (value) "true" else "false")
++            }
+             // Read by XiaomiTorchBoost every time the torch turns on
+             XiaomiSettings.torchBoost -> XiaomiTorchBoost.onSwitchChanged()
+         }
+@@ -32,7 +41,8 @@ object Xiaomi : EntryStartup {
+         sp.registerOnSharedPreferenceChangeListener(spListener)
+ 
+         // Restore the fingerprint options the user has changed (the properties default otherwise)
+-        for (key in listOf(XiaomiSettings.fodStates, XiaomiSettings.fodLowlight, XiaomiSettings.fodScreenOffUnlock)) {
++        for (key in listOf(XiaomiSettings.fodStates, XiaomiSettings.fodLowlight, XiaomiSettings.fodScreenOffUnlock,
++                XiaomiSettings.fodOnBouncer, XiaomiSettings.fodOnShade)) {
+             if (sp.contains(key))
+                 spListener.onSharedPreferenceChanged(sp, key)
+         }
+diff --git a/app/src/main/java/me/phh/treble/app/XiaomiSettings.kt b/app/src/main/java/me/phh/treble/app/XiaomiSettings.kt
+index e913c7e..06b1219 100644
+--- a/app/src/main/java/me/phh/treble/app/XiaomiSettings.kt
++++ b/app/src/main/java/me/phh/treble/app/XiaomiSettings.kt
+@@ -10,6 +10,8 @@ object XiaomiSettings : Settings {
+     val fodStates = "key_xiaomi_fod_states"
+     val fodLowlight = "key_xiaomi_fod_lowlight"
+     val fodScreenOffUnlock = "key_xiaomi_fod_screen_off_unlock"
++    val fodOnBouncer = "key_xiaomi_fod_on_bouncer"
++    val fodOnShade = "key_xiaomi_fod_on_shade"
+     val torchCategory = "key_xiaomi_torch"
+     val torchBoost = "key_xiaomi_torch_boost"
+ 
+diff --git a/app/src/main/res/xml/pref_xiaomi.xml b/app/src/main/res/xml/pref_xiaomi.xml
+index 034534b..086ac5c 100644
+--- a/app/src/main/res/xml/pref_xiaomi.xml
++++ b/app/src/main/res/xml/pref_xiaomi.xml
+@@ -24,12 +24,24 @@
+             android:dependency="key_xiaomi_fod_states"
+             android:key="key_xiaomi_fod_lowlight"
+             android:title="Dimmed sensor light in the dark"
+-            android:summary="On the lock screen in the dark the sensor lights up dimmed instead of at full brightness, like the HyperOS option.\nApplies the next time the screen is locked" />
++            android:summary="On the lock screen and in apps the sensor lights up dimmed in the dark instead of at full brightness. After a finger that was not recognized the next try has the full light.\nApplies the next time a fingerprint is asked for" />
+         <SwitchPreference
+             android:defaultValue="false"
+             android:dependency="key_xiaomi_fod_states"
+             android:key="key_xiaomi_fod_screen_off_unlock"
+             android:title="Unlock with the screen off"
+             android:summary="Keeps the sensor ready on the lock screen while the screen is off: place the finger on the sensor area to wake up and unlock. May use a little more battery.\nApplies the next time the screen is locked" />
++        <SwitchPreference
++            android:defaultValue="false"
++            android:dependency="key_xiaomi_fod_states"
++            android:key="key_xiaomi_fod_on_bouncer"
++            android:title="Sensor on the PIN screen"
++            android:summary="Unlock with the finger also while the PIN, pattern or password screen is open. Touching the keys above the sensor can light it up" />
++        <SwitchPreference
++            android:defaultValue="false"
++            android:dependency="key_xiaomi_fod_states"
++            android:key="key_xiaomi_fod_on_shade"
++            android:title="Sensor under open notifications"
++            android:summary="Unlock with the finger also while the notifications or quick settings are open on the lock screen. Touching them above the sensor can light it up" />
+     </PreferenceCategory>
+ </PreferenceScreen>
+-- 
+2.47.3
+

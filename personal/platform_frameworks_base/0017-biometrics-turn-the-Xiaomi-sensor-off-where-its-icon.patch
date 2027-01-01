@@ -1,0 +1,355 @@
+From 6236eaa56f54fa1e8a20a9569b53e405c69b2df1 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:25:02 +0100
+Subject: [PATCH] biometrics: turn the Xiaomi sensor off where its icon is
+ hidden
+
+mfp-daemon on recent Xiaomi devices (POCO X7 Pro) reads the finger from the
+touch panel on its own. SystemUI calls setIgnoreDisplayTouches(true) where
+the fingerprint icon is hidden, but the daemon does not implement it. So
+with the camera opened over the lock screen a finger on the shutter button,
+which is right above the sensor, lit the sensor up and unlocked the phone.
+
+Translate the call: XiaomiFodState reports the FOD icon as hidden while the
+display is on and the touches are to be ignored, and mfp-daemon turns the
+FOD mode of the touch panel off. The unlock with the screen off stays, also
+when an app covers the lock screen: the sensor stays on for 2 seconds after
+a finger woke the screen up. Calls for an older request are dropped.
+
+As on a Pixel this also covers the PIN, pattern or password screen and open
+notifications. There the sensor can be kept on with two properties, off by
+default (switches in the Treble app):
+- persist.sys.phh.xiaomi.fod.on_bouncer
+- persist.sys.phh.xiaomi.fod.on_shade
+SystemUI then does not ask to ignore the touches, its own overlay stays
+hidden as before. Other devices do not change.
+
+Tested on a POCO X7 Pro with an older build by sending the same commands
+from a shell at the same log lines: no light and no unlock over the camera
+and on the PIN screen, and the unlock worked right after both and with the
+screen off. The new code was checked with the recorded events in a
+simulation and compiled against stubs, not built.
+
+Assisted-by: LLM - Claude Opus 5.6
+---
+ .../interactor/UdfpsOverlayInteractor.kt      | 17 ++++++-
+ .../ui/binder/UdfpsTouchOverlayBinder.kt      |  8 ++++
+ .../DeviceEntryUdfpsTouchOverlayViewModel.kt  | 27 +++++++++++
+ .../viewmodel/UdfpsTouchOverlayViewModel.kt   |  8 ++++
+ ...ceEntryUdfpsTouchOverlayViewModelKosmos.kt |  4 ++
+ .../sensors/fingerprint/XiaomiFodState.java   | 48 +++++++++++++++++--
+ .../fingerprint/aidl/FingerprintProvider.java |  2 +
+ 7 files changed, 108 insertions(+), 6 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractor.kt b/packages/SystemUI/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractor.kt
+index 6afb35501ab8..9eefba644176 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/domain/interactor/UdfpsOverlayInteractor.kt
+@@ -87,16 +87,29 @@ constructor(
+ 
+     /** Sets whether Udfps overlay should handle touches */
+     fun setHandleTouches(shouldHandle: Boolean) {
++        sendIgnoreDisplayTouches(!shouldHandle && !keepSensorOn)
++        _shouldHandleTouches.value = shouldHandle
++    }
++
++    private var keepSensorOn = false
++
++    /** Sets whether the sensor reads touches although the Udfps overlay does not handle them */
++    fun setKeepSensorOn(keep: Boolean) {
++        if (keepSensorOn == keep) return
++        keepSensorOn = keep
++        if (!_shouldHandleTouches.value) sendIgnoreDisplayTouches(!keep)
++    }
++
++    private fun sendIgnoreDisplayTouches(ignore: Boolean) {
+         if (authController.isUdfpsSupported) {
+             fingerprintManager?.setIgnoreDisplayTouches(
+                 requestId.value,
+                 authController.udfpsProps!!.get(0).sensorId,
+-                !shouldHandle,
++                ignore,
+             )
+         } else {
+             Log.d(TAG, "setIgnoreDisplayTouches not set, UDFPS not supported")
+         }
+-        _shouldHandleTouches.value = shouldHandle
+     }
+ 
+     private var _shouldHandleTouches = MutableStateFlow(true)
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/ui/binder/UdfpsTouchOverlayBinder.kt b/packages/SystemUI/src/com/android/systemui/biometrics/ui/binder/UdfpsTouchOverlayBinder.kt
+index 9cffb5033f6d..913d16af9ae7 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/ui/binder/UdfpsTouchOverlayBinder.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/ui/binder/UdfpsTouchOverlayBinder.kt
+@@ -67,6 +67,14 @@ object UdfpsTouchOverlayBinder {
+                             udfpsOverlayInteractor.setHandleTouches(false)
+                         }
+                     }
++                if (udfpsOverlayInteractor != null) {
++                    launch {
++                            viewModel.keepSensorOn.collect {
++                                udfpsOverlayInteractor.setKeepSensorOn(it)
++                            }
++                        }
++                        .invokeOnCompletion { udfpsOverlayInteractor.setKeepSensorOn(false) }
++                }
+             }
+         }
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/DeviceEntryUdfpsTouchOverlayViewModel.kt b/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/DeviceEntryUdfpsTouchOverlayViewModel.kt
+index 707350e19d18..78e6a990a726 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/DeviceEntryUdfpsTouchOverlayViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/DeviceEntryUdfpsTouchOverlayViewModel.kt
+@@ -16,16 +16,19 @@
+ 
+ package com.android.systemui.biometrics.ui.viewmodel
+ 
++import android.os.SystemProperties
+ import android.security.Flags.secureLockDevice
+ import com.android.compose.animation.scene.ObservableTransitionState
+ import com.android.keyguard.logging.DeviceEntryIconLogger
+ import com.android.systemui.bouncer.domain.interactor.AlternateBouncerInteractor
++import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
+ import com.android.systemui.keyguard.ui.viewmodel.DeviceEntryIconViewModel
+ import com.android.systemui.scene.domain.interactor.SceneInteractor
+ import com.android.systemui.scene.shared.flag.SceneContainerFlag
+ import com.android.systemui.scene.shared.model.Overlays
+ import com.android.systemui.scene.shared.model.Scenes
+ import com.android.systemui.securelockdevice.domain.interactor.SecureLockDeviceInteractor
++import com.android.systemui.shade.domain.interactor.ShadeInteractor
+ import com.android.systemui.statusbar.phone.SystemUIDialogManager
+ import com.android.systemui.statusbar.phone.hideAffordancesRequest
+ import com.android.systemui.utils.coroutines.flow.flatMapLatestConflated
+@@ -50,6 +53,8 @@ constructor(
+     secureLockDeviceInteractor: Lazy<SecureLockDeviceInteractor>,
+     systemUIDialogManager: SystemUIDialogManager,
+     sceneInteractor: Lazy<SceneInteractor>,
++    keyguardInteractor: KeyguardInteractor,
++    shadeInteractor: ShadeInteractor,
+     logger: DeviceEntryIconLogger,
+ ) : UdfpsTouchOverlayViewModel {
+     private val deviceEntryViewAlphaIsMostlyVisible: Flow<Boolean> =
+@@ -121,7 +126,29 @@ constructor(
+             }
+             .distinctUntilChanged()
+ 
++    /**
++     * Xiaomi FodEngine sensors read the touch panel on their own, so they can unlock without the
++     * fingerprint icon. The Treble app has a switch for the PIN, pattern or password screen and one
++     * for open notifications or quick settings. Over an app on the lock screen they stay off.
++     */
++    override val keepSensorOn: Flow<Boolean> =
++        combine(
++                keyguardInteractor.primaryBouncerShowing,
++                shadeInteractor.anyExpansion.map { it > 0f }.distinctUntilChanged(),
++                keyguardInteractor.isKeyguardOccluded,
++            ) { bouncerShowing, shadeExpanded, occluded ->
++                when {
++                    bouncerShowing -> SystemProperties.getBoolean(PROP_ON_BOUNCER, false)
++                    shadeExpanded && !occluded -> SystemProperties.getBoolean(PROP_ON_SHADE, false)
++                    else -> false
++                }
++            }
++            .distinctUntilChanged()
++
+     companion object {
++        private const val PROP_ON_BOUNCER = "persist.sys.phh.xiaomi.fod.on_bouncer"
++        private const val PROP_ON_SHADE = "persist.sys.phh.xiaomi.fod.on_shade"
++
+         // only allow touches if the view is still mostly visible
+         const val ALLOW_TOUCH_ALPHA_THRESHOLD = .9f
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/UdfpsTouchOverlayViewModel.kt b/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/UdfpsTouchOverlayViewModel.kt
+index 3943fc44de50..7963dd0e0efa 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/UdfpsTouchOverlayViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/ui/viewmodel/UdfpsTouchOverlayViewModel.kt
+@@ -17,9 +17,17 @@
+ package com.android.systemui.biometrics.ui.viewmodel
+ 
+ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.flowOf
+ 
+ /** Models the UI state for the UdfpsTouchOverlay. */
+ interface UdfpsTouchOverlayViewModel {
+     /** Whether the UDFPS touch overlay should allow touches to be handled. */
+     val shouldHandleTouches: Flow<Boolean>
++
++    /**
++     * Whether a sensor that reads the touch panel on its own stays on although the overlay does not
++     * handle touches.
++     */
++    val keepSensorOn: Flow<Boolean>
++        get() = flowOf(false)
+ }
+diff --git a/packages/SystemUI/tests/utils/src/com/android/systemui/biometrics/ui/viewmodel/DeviceEntryUdfpsTouchOverlayViewModelKosmos.kt b/packages/SystemUI/tests/utils/src/com/android/systemui/biometrics/ui/viewmodel/DeviceEntryUdfpsTouchOverlayViewModelKosmos.kt
+index 8a7d14b6827c..0afd68bf1a8f 100644
+--- a/packages/SystemUI/tests/utils/src/com/android/systemui/biometrics/ui/viewmodel/DeviceEntryUdfpsTouchOverlayViewModelKosmos.kt
++++ b/packages/SystemUI/tests/utils/src/com/android/systemui/biometrics/ui/viewmodel/DeviceEntryUdfpsTouchOverlayViewModelKosmos.kt
+@@ -18,11 +18,13 @@ package com.android.systemui.biometrics.ui.viewmodel
+ 
+ import com.android.keyguard.logging.DeviceEntryIconLogger
+ import com.android.systemui.bouncer.domain.interactor.alternateBouncerInteractor
++import com.android.systemui.keyguard.domain.interactor.keyguardInteractor
+ import com.android.systemui.keyguard.ui.viewmodel.deviceEntryIconViewModel
+ import com.android.systemui.kosmos.Kosmos
+ import com.android.systemui.kosmos.Kosmos.Fixture
+ import com.android.systemui.scene.domain.interactor.sceneInteractor
+ import com.android.systemui.securelockdevice.domain.interactor.secureLockDeviceInteractor
++import com.android.systemui.shade.domain.interactor.shadeInteractor
+ import com.android.systemui.statusbar.phone.mockSystemUIDialogManager
+ import com.android.systemui.util.mockito.mock
+ 
+@@ -34,5 +36,7 @@ val Kosmos.deviceEntryUdfpsTouchOverlayViewModel by Fixture {
+         secureLockDeviceInteractor = { secureLockDeviceInteractor },
+         logger = mock<DeviceEntryIconLogger>(),
+         sceneInteractor = { sceneInteractor },
++        keyguardInteractor = keyguardInteractor,
++        shadeInteractor = shadeInteractor,
+     )
+ }
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/XiaomiFodState.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/XiaomiFodState.java
+index c0e6cd458687..514f979ef499 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/XiaomiFodState.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/XiaomiFodState.java
+@@ -74,6 +74,10 @@ import java.io.InterruptedIOException;
+  * as a key (scan code 0x152 or KEY_GOTO) and in {@code fod_press_status}. Either one wakes the
+  * screen, then the local HBM lights up and the finger is captured.
+  *
++ * <p>SystemUI tells the HAL to ignore touches where the fingerprint icon is hidden, for example
++ * while an app covers the lock screen. mfp-daemon does not implement that, it goes on reading the
++ * touch panel. So the FOD icon is reported as hidden then, which turns the touch FOD mode off.
++ *
+  * <p>Properties (set by the Treble app): {@code persist.sys.phh.xiaomi.fod.states=false}
+  * disables all of this (read at boot), {@code persist.sys.phh.xiaomi.fod.lowlight=true} allows
+  * the dimmed local HBM in the dark (the HyperOS "low light" option, here for apps as well as for
+@@ -119,6 +123,9 @@ public final class XiaomiFodState {
+     private static final int POWER_MODE_DOZE_SUSPEND = 3;
+     private static final int POWER_MODE_ON_SUSPEND = 4;
+ 
++    /** A finger that woke the screen up can still unlock while the touches are ignored. */
++    private static final long FINGER_WAKE_MS = 2000;
++
+     private static final int OP_NONE = 0;
+     private static final int OP_ENROLL = 1;
+     private static final int OP_AUTH = 2;
+@@ -136,12 +143,17 @@ public final class XiaomiFodState {
+ 
+     /** Lock screen authentication with the screen off and the sensor armed (any thread). */
+     private volatile boolean mWaitingForFinger;
++    /** When a finger woke the screen up, in uptime (any thread). */
++    private volatile long mFingerWakeTime = -FINGER_WAKE_MS;
+ 
+     // Everything below is only used on mHandler's thread.
+     private final DisplayManager mDisplayManager;
+     private final SparseIntArray mSent = new SparseIntArray();
+     private IXiaomiFingerprint mHal;
++    private final Runnable mUpdateIcon = this::updateIcon;
+     private int mOperation = OP_NONE;
++    private long mRequestId;
++    private boolean mIgnoreTouches;
+     private boolean mKeyguard;
+     private int mPowerMode = POWER_MODE_ON;
+     private boolean mScreenOffUnlock;
+@@ -188,7 +200,16 @@ public final class XiaomiFodState {
+         }
+         final String owner = client.getOwnerString();
+         final boolean keyguard = reason == BiometricRequestConstants.REASON_AUTH_KEYGUARD;
+-        s.mHandler.post(() -> s.handleStarted(op, owner, keyguard));
++        final long requestId = client.getRequestId();
++        s.mHandler.post(() -> s.handleStarted(op, requestId, owner, keyguard));
++    }
++
++    /** SystemUI wants the sensor to ignore touches, or to read them again. */
++    public static void onIgnoreDisplayTouches(long requestId, boolean ignore) {
++        final XiaomiFodState s = sInstance;
++        if (s != null) {
++            s.mHandler.post(() -> s.handleIgnoreTouches(requestId, ignore));
++        }
+     }
+ 
+     /** The fingerprint operation ended and the UDFPS overlay is hidden. */
+@@ -330,13 +351,15 @@ public final class XiaomiFodState {
+         }
+     }
+ 
+-    private void handleStarted(int op, String owner, boolean keyguard) {
++    private void handleStarted(int op, long requestId, String owner, boolean keyguard) {
+         if (mOperation != OP_NONE) {
+             // The previous operation was not reported as finished.
+             handleFinished();
+         }
+         readOptions();
+         mOperation = op;
++        mRequestId = requestId;
++        mIgnoreTouches = false;
+         mKeyguard = op == OP_AUTH && keyguard;
+         switch (op) {
+             case OP_ENROLL:
+@@ -388,6 +411,14 @@ public final class XiaomiFodState {
+         }
+     }
+ 
++    private void handleIgnoreTouches(long requestId, boolean ignore) {
++        if (mOperation == OP_NONE || requestId != mRequestId || ignore == mIgnoreTouches) {
++            return;
++        }
++        mIgnoreTouches = ignore;
++        updateIcon();
++    }
++
+     private void handlePowerMode(int mode) {
+         if (mode == mPowerMode) {
+             return;
+@@ -399,11 +430,19 @@ public final class XiaomiFodState {
+ 
+     /**
+      * The FOD icon is shown while an operation runs and the display is not off. With the unlock
+-     * with the screen off, the lock screen keeps it while the display is off too.
++     * with the screen off, the lock screen keeps it while the display is off too. It is hidden
++     * while the display is on and SystemUI wants the touches ignored.
+      */
+     private void updateIcon() {
++        mHandler.removeCallbacks(mUpdateIcon);
++        boolean ignored = mIgnoreTouches && mPowerMode == POWER_MODE_ON;
++        final long fingerWakeLeft = mFingerWakeTime + FINGER_WAKE_MS - SystemClock.uptimeMillis();
++        if (ignored && fingerWakeLeft > 0) {
++            ignored = false;
++            mHandler.postDelayed(mUpdateIcon, fingerWakeLeft);
++        }
+         final boolean screenOffArmed = mScreenOffUnlock && mKeyguard;
+-        final int shown = mOperation != OP_NONE
++        final int shown = mOperation != OP_NONE && !ignored
+                 && (mPowerMode != POWER_MODE_OFF || screenOffArmed) ? 1 : 0;
+         if (mSent.get(CMD_ICON, -1) != shown) {
+             send(CMD_ICON, shown);
+@@ -413,6 +452,7 @@ public final class XiaomiFodState {
+ 
+     private void wakeUp(String source) {
+         Slog.i(TAG, "Finger on the sensor with the screen off (" + source + "), waking up");
++        mFingerWakeTime = SystemClock.uptimeMillis();
+         mPowerManager.wakeUp(SystemClock.uptimeMillis(), PowerManager.WAKE_REASON_WAKE_KEY,
+                 "android.server.biometrics:XiaomiFod");
+     }
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
+index 7b1495abf753..b35ad07115ef 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintProvider.java
+@@ -85,6 +85,7 @@ import com.android.server.biometrics.sensors.fingerprint.GestureAvailabilityDisp
+ import com.android.server.biometrics.sensors.fingerprint.PowerPressHandler;
+ import com.android.server.biometrics.sensors.fingerprint.ServiceProvider;
+ import com.android.server.biometrics.sensors.fingerprint.Udfps;
++import com.android.server.biometrics.sensors.fingerprint.XiaomiFodState;
+ import com.android.server.biometrics.sensors.fingerprint.hidl.HidlToAidlSensorAdapter;
+ 
+ import org.json.JSONArray;
+@@ -852,6 +853,7 @@ public class FingerprintProvider implements IBinder.DeathRecipient, ServiceProvi
+     @Override
+     public void setIgnoreDisplayTouches(long requestId, int sensorId, boolean ignoreTouches) {
+         mHandler.post(() -> {
++            XiaomiFodState.onIgnoreDisplayTouches(requestId, ignoreTouches);
+             try {
+                 mFingerprintSensors.get(
+                         sensorId).getLazySession().get().getSession().setIgnoreDisplayTouches(
+-- 
+2.47.3
+
