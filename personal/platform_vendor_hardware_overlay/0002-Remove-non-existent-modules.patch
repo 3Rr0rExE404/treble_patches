@@ -1,0 +1,30 @@
+From 1aa1ef960e85c02b7d9d6414e1e9f3de3728dd89 Mon Sep 17 00:00:00 2001
+From: MisterZtr <andey2004586@gmail.com>
+Date: Fri, 24 Oct 2025 10:49:31 +0300
+Subject: [PATCH] Remove non-existent modules
+
+HardwareOverlayPicker and QtiAudio are in the product package list of
+TrebleDroid, but no module with these names exists in the tree.
+
+(cherry picked from commit 4a3b05be9ae04315b3787a487dd8aa031a8b1b6e
+of https://github.com/MisterZtr/vendor_hardware_overlay)
+[24.0: the manifest takes vendor/hardware_overlay from TrebleDroid again, the
+only two changes of that fork are patches now]
+---
+ overlay.mk | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/overlay.mk b/overlay.mk
+index 56f188b..607d0dc 100644
+--- a/overlay.mk
++++ b/overlay.mk
+@@ -1,6 +1,4 @@
+ PRODUCT_PACKAGES += \
+-	HardwareOverlayPicker \
+-	QtiAudio \
+ 	TrebleApp \
+ 	treble-overlay-Hisense-HLTE556N \
+ 	treble-overlay-NavBar \
+-- 
+2.47.3
+

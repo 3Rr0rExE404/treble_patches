@@ -1,0 +1,286 @@
+From 1146c3d07bb4eafc436da0ff98c4f28f596c4091 Mon Sep 17 00:00:00 2001
+From: Feril Agi <66341611+ferilagi@users.noreply.github.com>
+Date: Tue, 7 Jul 2026 01:08:41 +0700
+Subject: [PATCH] Add overlay for Inoi A75
+
+(cherry picked from commit c7db6f2e8bfcc564cb2e0f02c4322cc313746738
+of https://github.com/MisterZtr/vendor_hardware_overlay)
+[24.0: the manifest takes vendor/hardware_overlay from TrebleDroid again, the
+only two changes of that fork are patches now]
+---
+ Inoi/A75/Android.mk                |   8 ++
+ Inoi/A75/AndroidManifest.xml       |  10 +++
+ Inoi/A75/res/values/config.xml     |  69 ++++++++++++++
+ Inoi/A75/res/xml/power_profile.xml | 139 +++++++++++++++++++++++++++++
+ overlay.mk                         |   1 +
+ 5 files changed, 227 insertions(+)
+ create mode 100644 Inoi/A75/Android.mk
+ create mode 100644 Inoi/A75/AndroidManifest.xml
+ create mode 100644 Inoi/A75/res/values/config.xml
+ create mode 100644 Inoi/A75/res/xml/power_profile.xml
+
+diff --git a/Inoi/A75/Android.mk b/Inoi/A75/Android.mk
+new file mode 100644
+index 0000000..34f8d42
+--- /dev/null
++++ b/Inoi/A75/Android.mk
+@@ -0,0 +1,8 @@
++LOCAL_PATH := $(call my-dir)
++include $(CLEAR_VARS)
++LOCAL_MODULE_TAGS := optional
++LOCAL_PACKAGE_NAME := treble-overlay-inoi-a75
++LOCAL_MODULE_PATH := $(TARGET_OUT_PRODUCT)/overlay
++LOCAL_IS_RUNTIME_RESOURCE_OVERLAY := true
++LOCAL_PRIVATE_PLATFORM_APIS := true
++include $(BUILD_PACKAGE)
+diff --git a/Inoi/A75/AndroidManifest.xml b/Inoi/A75/AndroidManifest.xml
+new file mode 100644
+index 0000000..3d3848b
+--- /dev/null
++++ b/Inoi/A75/AndroidManifest.xml
+@@ -0,0 +1,10 @@
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++        package="me.phh.treble.overlay.inoi.a75"
++        android:versionCode="1"
++        android:versionName="1.0">
++        <overlay android:targetPackage="android"
++                 android:requiredSystemPropertyName="ro.product.device"
++                 android:requiredSystemPropertyValue="INOI_A75_Elegance"
++        android:priority="932"
++        android:isStatic="true" />
++</manifest>
+diff --git a/Inoi/A75/res/values/config.xml b/Inoi/A75/res/values/config.xml
+new file mode 100644
+index 0000000..553854b
+--- /dev/null
++++ b/Inoi/A75/res/values/config.xml
+@@ -0,0 +1,69 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <bool name="config_device_volte_available">true</bool>
++    <bool name="config_device_vt_available">true</bool>
++    <bool name="config_device_wfc_ims_available">true</bool>
++    <bool name="config_fillMainBuiltInDisplayCutout">true</bool>
++
++    <string-array name="config_biometric_sensors">
++        <item>0:2:15</item>
++    </string-array>
++
++    <integer name="config_defaultPeakRefreshRate">120</integer>
++    <integer name="config_defaultRefreshRate">120</integer>
++    <integer name="config_num_physical_slots">2</integer>
++    <integer name="config_screenBrightnessDoze">125</integer>
++
++    <integer-array name="config_autoBrightnessLcdBacklightValues">
++        <item>10</item>
++        <item>70</item>
++        <item>98</item>
++        <item>122</item>
++        <item>128</item>
++        <item>134</item>
++        <item>140</item>
++        <item>146</item>
++        <item>152</item>
++        <item>158</item>
++        <item>182</item>
++        <item>255</item>
++        <item>255</item>
++        <item>255</item>
++        <item>255</item>
++        <item>255</item>
++        <item>255</item>
++        <item>255</item>
++        <item>255</item>
++        <item>255</item>
++    </integer-array>
++    <integer-array name="config_autoBrightnessLevels">
++        <item>10</item>
++        <item>64</item>
++        <item>128</item>
++        <item>256</item>
++        <item>384</item>
++        <item>512</item>
++        <item>640</item>
++        <item>768</item>
++        <item>896</item>
++        <item>1024</item>
++        <item>2048</item>
++        <item>4096</item>
++        <item>6144</item>
++        <item>8192</item>
++        <item>10240</item>
++        <item>12288</item>
++        <item>14336</item>
++        <item>16384</item>
++        <item>18432</item>
++    </integer-array>
++
++    <dimen name="quick_qs_offset_height">48.0dp</dimen>
++    <dimen name="status_bar_height">@dimen/status_bar_height_portrait</dimen>
++    <dimen name="status_bar_height_landscape">@dimen/status_bar_height_portrait</dimen>
++    <dimen name="status_bar_height_portrait">32.0dp</dimen>
++
++    <string name="config_ims_package">com.mediatek.ims</string>
++    <string name="config_mainBuiltInDisplayCutout">M 40,65 A 40,40 0 0 1 0,105 40,40 0 0 1 -40,65 40,40 0 0 1 0,25 40,40 0 0 1 40,65 Z</string>
++    <string name="config_mainBuiltInDisplayCutoutRectApproximation">M 0.0,0.0 h -106 v 106 h 106 Z</string>
++</resources>
+diff --git a/Inoi/A75/res/xml/power_profile.xml b/Inoi/A75/res/xml/power_profile.xml
+new file mode 100644
+index 0000000..d71d9fa
+--- /dev/null
++++ b/Inoi/A75/res/xml/power_profile.xml
+@@ -0,0 +1,139 @@
++<?xml version="1.0" encoding="utf-8"?>
++<device name="Android">
++    <item name="none">0</item>
++    <item name="screen.on">66.06</item>
++    <item name="screen.full">272.285</item>
++    <item name="audio">2.83</item>
++    <item name="video">30.473</item>
++    <item name="camera.flashlight">2310</item>
++    <item name="camera.avg">275.34</item>
++    <array name="cpu.clusters.cores">
++        <value>6</value>
++        <value>2</value>
++    </array>
++    <item name="cpu.idle">5.25</item>
++    <item name="cpu.suspend">5.07</item>
++    <item name="cpu.active">9.89</item>
++    <item name="cpu.cluster_power.cluster0">2.11</item>
++    <item name="cpu.cluster_power.cluster1">2.22</item>
++    <array name="cpu.core_speeds.cluster0">
++        <value>500000</value>
++        <value>650000</value>
++        <value>700000</value>
++        <value>750000</value>
++        <value>800000</value>
++        <value>850000</value>
++        <value>900000</value>
++        <value>950000</value>
++        <value>1000000</value>
++        <value>1050000</value>
++        <value>1100000</value>
++        <value>1150000</value>
++        <value>1200000</value>
++        <value>1250000</value>
++        <value>1300000</value>
++        <value>1350000</value>
++        <value>1400000</value>
++        <value>1450000</value>
++        <value>1500000</value>
++        <value>1600000</value>
++        <value>1700000</value>
++        <value>1800000</value>
++        <value>1900000</value>
++        <value>2000000</value>
++    </array>
++    <array name="cpu.core_speeds.cluster1">
++        <value>725000</value>
++        <value>800000</value>
++        <value>900000</value>
++        <value>1000000</value>
++        <value>1100000</value>
++        <value>1200000</value>
++        <value>1300000</value>
++        <value>1400000</value>
++        <value>1500000</value>
++        <value>1600000</value>
++        <value>1700000</value>
++        <value>1800000</value>
++        <value>1900000</value>
++        <value>2000000</value>
++        <value>2100000</value>
++        <value>2200000</value>
++    </array>
++    <array name="cpu.core_power.cluster0">
++        <value>7.07</value>
++        <value>9.12</value>
++        <value>10.26</value>
++        <value>11.25</value>
++        <value>12.31</value>
++        <value>13.16</value>
++        <value>14.58</value>
++        <value>15.98</value>
++        <value>16.98</value>
++        <value>18.62</value>
++        <value>20.53</value>
++        <value>22.59</value>
++        <value>24.42</value>
++        <value>25.71</value>
++        <value>27.39</value>
++        <value>29.67</value>
++        <value>31.37</value>
++        <value>33.76</value>
++        <value>36.06</value>
++        <value>41.22</value>
++        <value>46.95</value>
++        <value>53.20</value>
++        <value>60.44</value>
++        <value>67.66</value>
++    </array>
++    <array name="cpu.core_power.cluster1">
++        <value>30.46</value>
++        <value>30.57</value>
++        <value>35.65</value>
++        <value>40.91</value>
++        <value>47.32</value>
++        <value>54.05</value>
++        <value>63.44</value>
++        <value>71.50</value>
++        <value>82.76</value>
++        <value>94.39</value>
++        <value>103.98</value>
++        <value>121.36</value>
++        <value>131.37</value>
++        <value>147.10</value>
++        <value>167.57</value>
++        <value>177.02</value>
++    </array>
++    <array name="memory.bandwidths">
++        <value>22.7</value>
++    </array>
++    <item name="battery.capacity">5000</item>
++    <item name="wifi.controller.idle">2.774</item>
++    <item name="wifi.controller.rx">58.615</item>
++    <item name="wifi.controller.tx">123.65</item>
++    <array name="wifi.controller.tx_levels" />
++    <item name="wifi.controller.voltage">1200</item>
++    <array name="wifi.batchedscan">
++        <value>30.7</value>
++        <value>30.7</value>
++        <value>30.7</value>
++        <value>30.7</value>
++        <value>30.7</value>
++    </array>
++    <item name="modem.controller.sleep">0</item>
++    <item name="modem.controller.idle">0.8</item>
++    <item name="modem.controller.rx">90</item>
++    <array name="modem.controller.tx">
++        <value>10</value>
++        <value>100</value>
++        <value>180</value>
++        <value>270</value>
++        <value>380</value>
++    </array>
++    <item name="modem.controller.voltage">1150</item>
++    <array name="gps.signalqualitybased">
++        <value>13.94</value>
++        <value>27.9</value>
++    </array>
++    <item name="gps.voltage">1100</item>
++</device>
+diff --git a/overlay.mk b/overlay.mk
+index 607d0dc..c019344 100644
+--- a/overlay.mk
++++ b/overlay.mk
+@@ -77,6 +77,7 @@ PRODUCT_PACKAGES += \
+ 	treble-overlay-infinix-s4 \
+ 	treble-overlay-infinix-zero6 \
+ 	treble-overlay-infinix-zeroxpro \
++	treble-overlay-inoi-a75 \
+ 	treble-overlay-lenovo-Q706F \
+ 	treble-overlay-lenovo-Y70 \
+ 	treble-overlay-lenovo-k5pro \
+-- 
+2.47.3
+
