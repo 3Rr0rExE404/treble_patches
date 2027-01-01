@@ -1,0 +1,79 @@
+From bbce34bbdecc5367ec7aa5e4a2b9cdcb3ca34e79 Mon Sep 17 00:00:00 2001
+From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 20:03:08 +0100
+Subject: [PATCH] BatteryService: ignore a wrong time to full charge from the
+ HAL
+
+BatteryStats takes any time to a full charge from the health HAL that is
+not negative and then never looks at the charge steps it measures. The
+battery-manager driver of Xiaomi MediaTek phones (POCO X7 Pro) fills
+POWER_SUPPLY_PROP_TIME_TO_FULL_NOW with values that do not fit:
+
+- in milliseconds, which the HAL passes on as seconds: 5188800 was shown
+  as a full charge in 60 days
+- 37.6, 75.2 or 225.6 s for every missing percent, without regard to the
+  speed of the charge: 2 h at 67%, while a percent took 25 to 31 s
+- 0 for a whole charge, so there was no time at all
+
+Report a time over six hours, and 0 below 100%, as unsupported. Then
+BatteryStats estimates the time from the charge steps, as it does on
+phones without the property. In milliseconds the driver is over the
+limit down to the last percent. Times within the limit are passed on
+unchanged.
+
+Assisted-by: LLM - Claude Opus 5.5
+Assisted-by: LLM - Claude Opus 5.6
+Change-Id: Ie5382341e1cd9b867c7f2d47f3b528dd77ab8f29
+---
+ .../com/android/server/BatteryService.java    | 21 ++++++++++++++++++-
+ 1 file changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/BatteryService.java b/services/core/java/com/android/server/BatteryService.java
+index 0687aaf1f45b..0de9b15e3115 100644
+--- a/services/core/java/com/android/server/BatteryService.java
++++ b/services/core/java/com/android/server/BatteryService.java
+@@ -172,6 +172,9 @@ public final class BatteryService extends SystemService {
+     private boolean mBatteryLevelCritical;
+     private final SamsungBatteryCycle mSamsungBatteryCycle;
+ 
++    // A longer time to a full charge from the HAL is not believed.
++    private static final long MAX_CHARGE_TIME_TO_FULL_SECONDS = 6 * 60 * 60;
++
+     /**
+      * {@link HealthInfo#batteryStatus} value when {@link Intent#ACTION_BATTERY_CHANGED}
+      * broadcast was sent last.
+@@ -806,6 +809,22 @@ public final class BatteryService extends SystemService {
+         };
+     }
+ 
++    /**
++     * Returns the time to a full charge that the health HAL reports, or unsupported when it cannot
++     * be right, so that BatteryStats measures the time from the charge steps instead.
++     *
++     * <p>The battery-manager driver of Xiaomi MediaTek phones (POCO X7 Pro) needs this. It reports
++     * 0 for a whole charge, or 37.6, 75.2 or 225.6 s for every missing percent whatever the speed
++     * of the charge is, and that in milliseconds while the HAL passes it on as seconds: always
++     * more than ten hours. Slow charges that do take longer than the limit lose nothing.
++     */
++    private long chargeTimeToFullSecondsLocked() {
++        final long reported = mHealthInfo.batteryChargeTimeToFullNowSeconds;
++        final boolean wrong = reported > MAX_CHARGE_TIME_TO_FULL_SECONDS
++                || (reported == 0 && mHealthInfo.batteryLevel < 100);
++        return wrong ? HealthInfo.BATTERY_CHARGE_TIME_TO_FULL_NOW_SECONDS_UNSUPPORTED : reported;
++    }
++
+     private void processValuesLocked(boolean force) {
+         boolean logOutlier = false;
+         long dischargeDuration = 0;
+@@ -834,7 +853,7 @@ public final class BatteryService extends SystemService {
+                     mHealthInfo.batteryVoltageMillivolts,
+                     mHealthInfo.batteryChargeCounterUah,
+                     mHealthInfo.batteryFullChargeUah,
+-                    mHealthInfo.batteryChargeTimeToFullNowSeconds);
++                    chargeTimeToFullSecondsLocked());
+         } catch (RemoteException e) {
+             // Should never happen.
+         }
+-- 
+2.47.3
+
