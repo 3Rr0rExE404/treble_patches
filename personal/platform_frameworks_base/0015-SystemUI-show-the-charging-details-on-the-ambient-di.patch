@@ -1,4 +1,4 @@
-From e839e467ccfb4be8caf42bf63ac479aec1891810 Mon Sep 17 00:00:00 2001
+From e811b6244069edd529c5542dfd947cc178e8d5b5 Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 17:23:49 +0100
 Subject: [PATCH] SystemUI: show the charging details on the ambient display
@@ -28,7 +28,7 @@ Assisted-by: LLM - Claude Opus 5.6
  1 file changed, 57 insertions(+), 11 deletions(-)
 
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
-index 271582dc9093..a5b27d25ca7a 100644
+index 1caa3bc46038..96985ea6fb08 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
 +++ b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
 @@ -51,6 +51,8 @@ import static com.android.systemui.keyguard.KeyguardIndicationRotateTextViewCont
@@ -40,7 +40,7 @@ index 271582dc9093..a5b27d25ca7a 100644
  import static com.android.systemui.log.core.LogLevel.ERROR;
  import static com.android.systemui.plugins.FalsingManager.LOW_PENALTY;
  import static com.android.systemui.util.kotlin.JavaAdapterKt.collectFlow;
-@@ -300,6 +302,20 @@ public class KeyguardIndicationController {
+@@ -301,6 +303,20 @@ public class KeyguardIndicationController {
              (AuthenticationFlags flags) -> mAuthenticationFlags = flags;
  
      private final ScreenLifecycle.Observer mScreenObserver = new ScreenLifecycle.Observer() {
@@ -61,7 +61,7 @@ index 271582dc9093..a5b27d25ca7a 100644
          @Override
          public void onScreenTurnedOn() {
              mHandler.removeMessages(MSG_RESET_ERROR_MESSAGE_ON_SCREEN_ON);
-@@ -1250,9 +1266,14 @@ public class KeyguardIndicationController {
+@@ -1251,9 +1267,14 @@ public class KeyguardIndicationController {
                      builder.setForceAccessibilityLiveRegionAssertive();
                  }
  
@@ -77,7 +77,7 @@ index 271582dc9093..a5b27d25ca7a 100644
              }
              return;
          }
-@@ -1285,7 +1306,7 @@ public class KeyguardIndicationController {
+@@ -1286,7 +1307,7 @@ public class KeyguardIndicationController {
          if (mPowerCharged) {
              return mContext.getResources().getString(R.string.keyguard_charged);
          }
@@ -86,7 +86,7 @@ index 271582dc9093..a5b27d25ca7a 100644
              return mChargingDetails;
          }
  
-@@ -1339,12 +1360,21 @@ public class KeyguardIndicationController {
+@@ -1340,12 +1361,21 @@ public class KeyguardIndicationController {
      }
  
      private boolean wantChargingDetails() {
@@ -110,7 +110,7 @@ index 271582dc9093..a5b27d25ca7a 100644
      private void scheduleChargingDetails(long delayMs) {
          if (mChargingDetailsScheduled || !wantChargingDetails()) {
              return;
-@@ -1365,7 +1395,10 @@ public class KeyguardIndicationController {
+@@ -1366,7 +1396,10 @@ public class KeyguardIndicationController {
      private void onChargingDetails(String details) {
          mChargingDetailsScheduled = false;
          if (!wantChargingDetails()) {
@@ -122,7 +122,7 @@ index 271582dc9093..a5b27d25ca7a 100644
                  mChargingDetails = null;
                  updateDeviceEntryIndication(false);
              }
-@@ -1373,13 +1406,19 @@ public class KeyguardIndicationController {
+@@ -1374,13 +1407,19 @@ public class KeyguardIndicationController {
          }
          if (!TextUtils.equals(details, mChargingDetails)) {
              mChargingDetails = details;
@@ -148,7 +148,7 @@ index 271582dc9093..a5b27d25ca7a 100644
      }
  
      /** Runs on the background executor: binder calls and a sysfs read. */
-@@ -1571,6 +1610,7 @@ public class KeyguardIndicationController {
+@@ -1578,6 +1617,7 @@ public class KeyguardIndicationController {
          public void onTimeChanged() {
              if (mVisible) {
                  updateDeviceEntryIndication(false /* animate */);
@@ -156,7 +156,7 @@ index 271582dc9093..a5b27d25ca7a 100644
              }
          }
  
-@@ -1616,6 +1656,7 @@ public class KeyguardIndicationController {
+@@ -1626,6 +1666,7 @@ public class KeyguardIndicationController {
              mKeyguardLogger.logRefreshBatteryInfo(isChargingOrFull, mPowerPluggedIn, mBatteryLevel,
                      mBatteryDefender);
              updateDeviceEntryIndication(!wasPluggedIn && mPowerPluggedInWired);
@@ -164,7 +164,7 @@ index 271582dc9093..a5b27d25ca7a 100644
          }
  
          @Override
-@@ -2000,6 +2041,11 @@ public class KeyguardIndicationController {
+@@ -2010,6 +2051,11 @@ public class KeyguardIndicationController {
                      updateDeviceEntryIndication(false);
                  }
  

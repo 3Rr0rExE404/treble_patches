@@ -1,4 +1,4 @@
-From 717447fdbf212208cc6fa939fc1438a1e6289bc5 Mon Sep 17 00:00:00 2001
+From c278db0542c17e84768535b6494f58459349c46a Mon Sep 17 00:00:00 2001
 From: 3Rr0rExE404 <102763542+3Rr0rExE404@users.noreply.github.com>
 Date: Sun, 13 Dec 2026 22:43:06 +0100
 Subject: [PATCH] Settings: live charging line and live battery information
@@ -15,7 +15,8 @@ line shows only while charging, so the level moves from the first
 reading on instead of standing still until the fuel gauge first moves
 its counter (30 s after plug-in on the POCO X7 Pro). The capacity, the
 voltage, the charger type (/sys/class/power_supply/usb/real_type on
-Xiaomi kernels) and the time to full are read once a second. The text
+Xiaomi kernels) and the time to full are read once a second. The time
+comes from the average current until BatteryStats knows it. The text
 changes in place, without the fade of a rebound preference. When the
 battery is full, on hold or not charging, or the switch is off, the
 stock text shows.
@@ -36,21 +37,22 @@ Squashed with:
 - Settings: count the charge right away on the battery page
 
 Assisted-by: LLM - Claude Opus 5.5
+Assisted-by: LLM - Claude Opus 5.6
 ---
  res/values-pl/battery_info_live_strings.xml   |  20 ++
  res/values/battery_info_live_strings.xml      |  22 +++
  res/xml/battery_info.xml                      |  14 ++
  .../BatteryChargePreferenceController.java    |  65 +++++++
- .../BatteryCurrentPreferenceController.java   |  63 +++++++
+ .../BatteryCurrentPreferenceController.java   |  63 ++++++
  ...BatteryCycleCountPreferenceController.java |  16 +-
  .../batteryinfo/BatteryInfoFragment.java      |  19 +-
  ...atteryTemperaturePreferenceController.java |  13 +-
  .../BatteryVoltagePreferenceController.java   |  13 +-
- .../LiveBatteryInfoPreferenceController.java  | 103 +++++++++++
+ .../LiveBatteryInfoPreferenceController.java  | 103 ++++++++++
  .../BatteryHeaderTextPreference.java          |  19 ++
  ...BatteryHeaderTextPreferenceController.java |  88 ++++++++-
- .../settings/fuelgauge/LiveChargingLine.java  | 174 ++++++++++++++++++
- 13 files changed, 612 insertions(+), 17 deletions(-)
+ .../settings/fuelgauge/LiveChargingLine.java  | 179 ++++++++++++++++++
+ 13 files changed, 617 insertions(+), 17 deletions(-)
  create mode 100644 res/values-pl/battery_info_live_strings.xml
  create mode 100644 res/values/battery_info_live_strings.xml
  create mode 100644 src/com/android/settings/deviceinfo/batteryinfo/BatteryChargePreferenceController.java
@@ -729,10 +731,10 @@ index a10d9465146..2766f8639ec 100644
  
 diff --git a/src/com/android/settings/fuelgauge/LiveChargingLine.java b/src/com/android/settings/fuelgauge/LiveChargingLine.java
 new file mode 100644
-index 00000000000..d38d6572a7e
+index 00000000000..ebda7dc787c
 --- /dev/null
 +++ b/src/com/android/settings/fuelgauge/LiveChargingLine.java
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,179 @@
 +/*
 + * Copyright (C) 2026 3Rr0rExE404
 + *
@@ -793,6 +795,7 @@ index 00000000000..d38d6572a7e
 +    private long mSlowReadMs = -1;
 +    private int mFullUah = -1;
 +    private int mVoltageMv = -1;
++    private long mStatsTimeMs = -1;
 +    private String mEta = "--";
 +    private String mChargerType = "Wired";
 +
@@ -824,7 +827,8 @@ index 00000000000..d38d6572a7e
 +
 +        final long now = SystemClock.elapsedRealtime();
 +        final BatteryManager batteryManager = mContext.getSystemService(BatteryManager.class);
-+        if (mSlowReadMs < 0 || now - mSlowReadMs >= SLOW_REFRESH_MS) {
++        final boolean slow = mSlowReadMs < 0 || now - mSlowReadMs >= SLOW_REFRESH_MS;
++        if (slow) {
 +            readSlow(battery, plugged, batteryManager);
 +            mSlowReadMs = now;
 +        }
@@ -839,6 +843,12 @@ index 00000000000..d38d6572a7e
 +        if (chargeUah > 0) {
 +            // read() only gets here while the battery status is charging
 +            chargeUah = mEstimator.estimate(chargeUah, currentUa, now, true);
++        }
++        if (slow) {
++            // BatteryStats needs up to two whole percent after every plug-in
++            final long timeMs = mStatsTimeMs > 0 ? mStatsTimeMs : mEstimator.timeToFullMs(mFullUah);
++            mEta = timeMs > 0
++                    ? Formatter.formatShortElapsedTimeRoundingUpToMinutes(mContext, timeMs) : "--";
 +        }
 +
 +        final String percent = chargeUah > 0 && mFullUah > 0
@@ -856,10 +866,7 @@ index 00000000000..d38d6572a7e
 +        mFullUah = battery.getIntExtra(BatteryManager.EXTRA_MAXIMUM_CAPACITY, -1);
 +        final int voltageMv = readVoltageMv();
 +        mVoltageMv = voltageMv > 0 ? voltageMv : battery.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
-+        final long timeMs = batteryManager != null
-+                ? batteryManager.computeChargeTimeRemaining() : -1;
-+        mEta = timeMs > 0
-+                ? Formatter.formatShortElapsedTimeRoundingUpToMinutes(mContext, timeMs) : "--";
++        mStatsTimeMs = batteryManager != null ? batteryManager.computeChargeTimeRemaining() : -1;
 +        mChargerType = chargerType(plugged);
 +    }
 +
